@@ -1436,6 +1436,11 @@ export function Shelf({ localId }: { localId: string }) {
   useEffect(() => {
     kvGet<{ vpa: string; payee: string }>("host").then((h) => { if (h) { setVpa(h.vpa); setPayee(h.payee); } }).catch(() => {});
   }, []);
+  // no saved payee yet: start from the name the host gave the first thali at the table
+  const seat1 = d?.members[0]?.name.trim() ?? "";
+  useEffect(() => {
+    if (seat1 && !/^main$/i.test(seat1)) setPayee((cur) => cur || seat1.slice(0, 40));
+  }, [seat1]);
   const bill = useMemo(() => (d ? computeBill({ members: d.members, items: d.items, charges: d.charges, claims: d.claims, printedTotal: d.printedTotal }) : null), [d]);
   if (!d || !bill) return <ShelfSkeleton />;
   const sumShares = Object.values(bill.perMember).reduce((a, p) => a + p.total, 0);

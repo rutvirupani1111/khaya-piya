@@ -51,7 +51,11 @@ export default async function Image({ params }: { params: Promise<{ code: string
       <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: "#21352b", position: "relative" }}>
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 120, background: "linear-gradient(180deg, #8a5a34, #5b3b22)", display: "flex" }} />
         <div style={{ position: "absolute", left: 60, top: 50, display: "flex", color: "#F4B400", fontSize: 64, fontFamily: display }}>KhayaPiya</div>
-        <div style={{ position: "absolute", left: 62, top: 138, display: "flex", color: "#f1ecdf", fontSize: 30, opacity: 0.85, fontFamily: hand }}>bill baanto, UPI se bhejo, khata saaf</div>
+        <div style={{ position: "absolute", left: 62, top: 140, display: "flex", flexDirection: "column", color: "#f1ecdf", fontSize: 30, lineHeight: 1.3, opacity: 0.85, fontFamily: hand }}>
+          <span>bill baanto,</span>
+          <span>UPI se bhejo,</span>
+          <span>khata saaf</span>
+        </div>
         <div
           style={{
             display: "flex",

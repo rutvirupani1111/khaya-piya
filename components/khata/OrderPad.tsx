@@ -74,7 +74,8 @@ export function OrderPad({ next = "/khata", compact = false }: { next?: string; 
           {/* the pad's serial is today's date in India, so the server and the phone print the same number */}
           <p className="mono text-xs opacity-70" suppressHydrationWarning>No. {new Intl.DateTimeFormat("en-IN", { day: "2-digit", timeZone: "Asia/Kolkata" }).format(new Date())}07</p>
         </div>
-        <div role="tablist" className="mt-3 grid grid-cols-2 gap-2">
+        {/* below the red band the pad is ruled every 36 px; tabs, labels, fields and notes each take whole bands */}
+        <div role="tablist" className="mt-[3px] grid grid-cols-2 gap-2">
           {(["new", "back"] as const).map((k) => (
             <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => { setTab(k); setErr(""); }} className={`tap press hand rounded-t-md border-b-4 text-lg font-bold ${tab === k ? "border-[var(--stamp-red-deep)] text-[var(--stamp-red-deep)]" : "border-transparent opacity-60"}`}>
               {k === "new" ? t("login.new") : t("login.back")}
@@ -84,27 +85,29 @@ export function OrderPad({ next = "/khata", compact = false }: { next?: string; 
         <AnimatePresence mode="wait" initial={false}>
           <m.div key={tab} initial={{ opacity: 0, x: tab === "new" ? -16 : 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
             {tab === "new" ? (
-              <div className="mt-3">
-                <label htmlFor="kp-name" className="text-sm font-semibold">{t("login.name")}</label>
-                <input id="kp-name" value={name} maxLength={40} autoComplete="nickname" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && create()} className="tap hand mt-1 h-9 w-full border-b-2 border-[#1B1A17] bg-transparent text-2xl outline-none" />
-                <button type="button" disabled={busy || !ok} onClick={create} className="tap press mt-5 flex w-full items-center justify-center gap-2 rounded-md bg-[var(--stamp-red-deep)] text-lg font-semibold text-[#F6EED9] disabled:opacity-50">
+              <div className="mt-7">
+                <label htmlFor="kp-name" className="block text-sm font-semibold leading-9">{t("login.name")}</label>
+                <input id="kp-name" value={name} maxLength={40} autoComplete="nickname" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && create()} className="hand block h-9 w-full leading-8 border-b-2 border-[#1B1A17] bg-transparent text-2xl outline-none" />
+                <button type="button" disabled={busy || !ok} onClick={create} className="tap press mt-9 flex w-full items-center justify-center gap-2 rounded-md bg-[var(--stamp-red-deep)] text-lg font-semibold text-[#F6EED9] disabled:opacity-50">
                   <Thumb /> {busy ? "..." : t("login.create")}
                 </button>
               </div>
             ) : (
-              <div className="mt-3">
-                <p className="hand text-lg leading-8">Isi phone pe jo passkey banaya tha, wahi kaam karega.</p>
-                <button type="button" disabled={busy || !ok} onClick={signin} className="tap press mt-4 flex w-full items-center justify-center gap-2 rounded-md bg-[#1B1A17] text-lg font-semibold text-[#F6EED9] disabled:opacity-50">
+              <div className="mt-7">
+                <p className="hand text-lg leading-9">Isi phone pe jo passkey banaya tha, wahi kaam karega.</p>
+                <button type="button" disabled={busy || !ok} onClick={signin} className="tap press mt-9 flex w-full items-center justify-center gap-2 rounded-md bg-[#1B1A17] text-lg font-semibold text-[#F6EED9] disabled:opacity-50">
                   <Thumb /> {busy ? "..." : t("login.signin")}
                 </button>
               </div>
             )}
           </m.div>
         </AnimatePresence>
-        {!ok && <p role="alert" className="mt-3 text-sm font-semibold text-[var(--stamp-red-deep)]">Ye browser passkey nahi jaanta. Chrome ya Safari ka naya version try karo.</p>}
-        {err && <p role="alert" className="mt-3 text-sm font-semibold text-[var(--stamp-red-deep)]">{err}</p>}
-        <p className="mt-4 text-sm leading-snug">{t("login.what")}</p>
-        {!compact && <p className="mt-2 text-sm leading-snug opacity-75">{t("login.why")}</p>}
+        <div className="mt-7">
+          {!ok && <p role="alert" className="text-sm font-semibold leading-9 text-[var(--stamp-red-deep)]">Ye browser passkey nahi jaanta. Chrome ya Safari ka naya version try karo.</p>}
+          {err && <p role="alert" className="text-sm font-semibold leading-9 text-[var(--stamp-red-deep)]">{err}</p>}
+          <p className="text-sm leading-9">{t("login.what")}</p>
+          {!compact && <p className="text-sm leading-9 opacity-75">{t("login.why")}</p>}
+        </div>
         <AnimatePresence>
           {stamped && (
             <m.span initial={{ scale: 1.8, opacity: 0, rotate: -14 }} animate={{ scale: 1, opacity: 0.9, rotate: -8 }} transition={snap} className="display pointer-events-none absolute right-5 top-24 rounded-md border-[3px] border-[var(--chutney-deep)] px-3 text-2xl uppercase text-[var(--chutney-deep)]">

@@ -58,7 +58,7 @@ const M = {
   "pay.demo": ["Demo hai, paise mat bhejo", "Demo, do not send money", "डेमो है, पैसे मत भेजो"],
   "pay.didSend": ["Maine bhej diya", "I have sent it", "मैंने भेज दिया"],
   "pay.tapWhatYouAte": ["Jo khaya us line pe tap karo", "Tap the lines you had", "जो खाया उस लाइन पे टैप करो"],
-  "pay.sentBar": ["Bheja ✓ · confirm ka intezaar", "Sent ✓ · waiting for a confirm", "भेजा ✓ · कन्फ़र्म का इंतज़ार"],
+  "pay.sentBar": ["Bheja · confirm ka intezaar", "Sent · waiting for a confirm", "भेजा · कन्फ़र्म का इंतज़ार"],
   "pay.undoSent": ["Galti se dabaya? Wapas lo", "Tapped by mistake? Undo", "ग़लती से दबाया? वापस लो"],
   "pay.rejectedBar": ["Paise nahi mile, phir bhejo", "Not received, send again", "पैसे नहीं मिले, फिर भेजो"],
   "host.received": ["Mila", "Received", "मिला"],

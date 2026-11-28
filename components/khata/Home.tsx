@@ -267,7 +267,7 @@ function NewTiffin({ n, onClose, onPending, onFailed }: { n: number; onClose: ()
   };
   return (
     <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <m.div ref={ref} role="dialog" aria-modal="true" aria-label={t("khata.newTiffin")} tabIndex={-1} className="ledger mx-auto max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl pb-6 pr-4 pt-3 outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={soft} onClick={(e) => e.stopPropagation()}>
+      <m.div ref={ref} role="dialog" aria-modal="true" aria-label={t("khata.newTiffin")} tabIndex={-1} className="ledger mx-auto max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl pb-6 pr-4 pt-3 outline-none [background-attachment:local]" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={soft} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start gap-3 pl-3">
           <Tiffin n={n} size={56} tiers={kind === "trip" ? 2 : kind === "lunch" ? 4 : 3} />
           <div className="flex-1 pl-2">

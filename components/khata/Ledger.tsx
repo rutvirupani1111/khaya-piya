@@ -669,7 +669,7 @@ function Invite({ gid, code, name, onCode, onError }: { gid: string; code: strin
     <section className="mt-6 rounded-sm border-2 border-dashed border-current p-3">
       <h2 className="hand text-xl font-bold">{t("khata.invite")}</h2>
       <p className="text-sm opacity-80">{t("khata.inviteHow")}</p>
-      <p className="mono mt-2 truncate rounded bg-[#00000010] px-2 py-2 text-xs">{origin ? link : `/g/${code}`}</p>
+      <p className="mono mt-2 rounded bg-[#00000010] px-2 py-2 text-xs [overflow-wrap:anywhere]">{origin ? link : `/g/${code}`}</p>
       <div className="mt-2 flex flex-wrap gap-2 text-sm font-semibold">
         <button type="button" onClick={copy} className="tap press rounded-md border border-current px-3">{copied ? t("khata.copied") : t("khata.copyLink")}</button>
         <a href={`https://wa.me/?text=${encodeURIComponent(`${name} ke khate mein aa ja: ${link}`)}`} target="_blank" rel="noopener" className="tap press grid place-items-center rounded-md border border-current px-3">WhatsApp</a>
@@ -735,55 +735,56 @@ function ExpenseSheet({ people, me, onClose, onSave }: { people: Person[]; me: s
 
   return (
     <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <m.div ref={ref} role="dialog" aria-modal="true" aria-label={t("khata.addExpense")} tabIndex={-1} className="ledger mx-auto max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl pb-6 pr-4 pt-3 outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={soft} onClick={(e) => e.stopPropagation()}>
+      <m.div ref={ref} role="dialog" aria-modal="true" aria-label={t("khata.addExpense")} tabIndex={-1} className="ledger mx-auto max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl pb-6 pr-4 outline-none [background-attachment:local]" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={soft} onClick={(e) => e.stopPropagation()}>
         <h2 className="display ledger-row pl-[60px] text-3xl">{t("khata.addExpense")}</h2>
-        <label className="mt-2 block pl-[60px] text-sm font-semibold">{t("khata.what")}
-          <input ref={first} data-autofocus value={desc} maxLength={80} placeholder="Kirana, bijli ka bill, cab..." onChange={(e) => setDesc(e.target.value)} className="tap hand block h-10 w-full border-b-2 border-[#1B1A17] bg-transparent text-xl outline-none" />
+        {/* every row is a whole number of the ledger's 32 px bands, so writing sits between the rules */}
+        <label className="block pl-[60px] text-sm font-semibold leading-8">{t("khata.what")}
+          <input ref={first} data-autofocus value={desc} maxLength={80} placeholder="Kirana, bijli ka bill, cab..." onChange={(e) => setDesc(e.target.value)} className="hand block h-8 w-full border-b-2 border-[#1B1A17] bg-transparent text-xl leading-7 outline-none" />
         </label>
-        <label className="mt-2 block pl-[60px] text-sm font-semibold">{t("khata.amount")}
-          <span className="flex items-center gap-1 border-b-2 border-[#1B1A17]">
-            <span className="rupee text-2xl">₹</span>
-            <input inputMode="decimal" value={amt} placeholder="0.00" onChange={(e) => setAmt(e.target.value.replace(/[^\d.]/g, "").slice(0, 10))} onKeyDown={(e) => e.key === "Enter" && save()} className="tap mono h-11 w-full bg-transparent text-2xl outline-none" />
+        <label className="block pl-[60px] text-sm font-semibold leading-8">{t("khata.amount")}
+          <span className="flex h-8 items-center gap-1 border-b-2 border-[#1B1A17]">
+            <span className="rupee text-2xl leading-none">₹</span>
+            <input inputMode="decimal" value={amt} placeholder="0.00" onChange={(e) => setAmt(e.target.value.replace(/[^\d.]/g, "").slice(0, 10))} onKeyDown={(e) => e.key === "Enter" && save()} className="mono h-7 w-full bg-transparent text-2xl leading-7 outline-none" />
           </span>
         </label>
 
-        <p className="ledger-row mt-3 pl-[60px] text-sm font-semibold">{t("khata.whoPaid")}</p>
-        <div className="flex flex-wrap gap-2 pl-[60px]" role="radiogroup" aria-label={t("khata.whoPaid")}>
+        <p className="ledger-row pl-[60px] text-sm font-semibold">{t("khata.whoPaid")}</p>
+        <div className="flex flex-wrap gap-x-2 pl-[60px]" role="radiogroup" aria-label={t("khata.whoPaid")}>
           {people.map((p) => (
-            <button key={p.id} type="button" role="radio" aria-checked={payer === p.id} onClick={() => setPayer(p.id)} className={`tap press flex items-center gap-1 rounded-full border-2 px-3 ${payer === p.id ? "border-[#1B1A17] bg-[#1B1A17] text-[#F6EED9]" : "border-[#1B1A1760]"}`}>
+            <button key={p.id} type="button" role="radio" aria-checked={payer === p.id} onClick={() => setPayer(p.id)} className={`tap press my-[10px] flex items-center gap-1 rounded-full border-2 px-3 ${payer === p.id ? "border-[#1B1A17] bg-[#1B1A17] text-[#F6EED9]" : "border-[#1B1A1760] bg-[#f7f0dc]"}`}>
               <Pattern seat={p.seat} size={16} /> <span className="hand text-lg">{p.name}</span>
             </button>
           ))}
         </div>
 
-        <p className="ledger-row mt-3 pl-[60px] text-sm font-semibold">{t("khata.forWhom")}</p>
-        <div className="flex flex-wrap gap-2 pl-[60px]" role="tablist" aria-label="Kaise baante">
+        <p className="ledger-row pl-[60px] text-sm font-semibold">{t("khata.forWhom")}</p>
+        <div className="flex flex-wrap gap-x-2 pl-[60px]" role="tablist" aria-label="Kaise baante">
           {(["equal", "shares", "exact"] as const).map((k) => (
-            <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)} className={`tap press rounded-md border-b-4 px-3 text-sm font-bold ${mode === k ? "border-[#A61E1E] text-[#A61E1E]" : "border-transparent opacity-70"}`}>
+            <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)} className={`tap press my-[10px] rounded-md border-b-4 bg-[#f7f0dc] px-3 text-sm font-bold ${mode === k ? "border-[#A61E1E] text-[#A61E1E]" : "border-transparent opacity-70"}`}>
               {k === "equal" ? t("khata.equal") : k === "shares" ? t("khata.shares") : t("khata.exact")}
             </button>
           ))}
         </div>
-        <ul className="mt-1 pl-[54px]">
+        <ul className="pl-[54px]">
           {people.map((p) => {
             const on = picked.includes(p.id);
             return (
-              <li key={p.id} className="flex min-h-11 items-center gap-2">
-                <label className="tap flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+              <li key={p.id} className="flex h-8 items-center gap-2">
+                <label className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2">
                   <input type="checkbox" checked={on} onChange={() => toggle(p.id)} className="size-5 accent-[#A61E1E]" />
                   <span className="hand truncate text-lg" style={{ color: paperInk(p.seat) }}>{p.name}</span>
                 </label>
                 {on && mode === "shares" && (
                   <span className="flex items-center gap-1">
-                    <button type="button" aria-label={`${p.name} ka hissa kam`} className="tap press rounded border border-[#1B1A17]" onClick={() => setWeights((w) => ({ ...w, [p.id]: Math.max(1, (w[p.id] ?? 1) - 1) }))}>−</button>
+                    <button type="button" aria-label={`${p.name} ka hissa kam`} className="press grid size-7 place-items-center rounded border border-[#1B1A17] bg-[#f7f0dc]" onClick={() => setWeights((w) => ({ ...w, [p.id]: Math.max(1, (w[p.id] ?? 1) - 1) }))}>−</button>
                     <span className="mono w-5 text-center">{weights[p.id] ?? 1}</span>
-                    <button type="button" aria-label={`${p.name} ka hissa zyada`} className="tap press rounded border border-[#1B1A17]" onClick={() => setWeights((w) => ({ ...w, [p.id]: Math.min(12, (w[p.id] ?? 1) + 1) }))}>+</button>
+                    <button type="button" aria-label={`${p.name} ka hissa zyada`} className="press grid size-7 place-items-center rounded border border-[#1B1A17] bg-[#f7f0dc]" onClick={() => setWeights((w) => ({ ...w, [p.id]: Math.min(12, (w[p.id] ?? 1) + 1) }))}>+</button>
                   </span>
                 )}
                 {on && mode === "exact" ? (
                   <span className="flex items-center border-b border-[#1B1A17]">
                     <span className="rupee">₹</span>
-                    <input inputMode="decimal" aria-label={`${p.name} ki rakam`} value={exact[p.id] ?? ""} placeholder="0.00" onChange={(e) => setExact((x) => ({ ...x, [p.id]: e.target.value.replace(/[^\d.]/g, "").slice(0, 10) }))} className="tap mono w-20 bg-transparent text-right outline-none" />
+                    <input inputMode="decimal" aria-label={`${p.name} ki rakam`} value={exact[p.id] ?? ""} placeholder="0.00" onChange={(e) => setExact((x) => ({ ...x, [p.id]: e.target.value.replace(/[^\d.]/g, "").slice(0, 10) }))} className="mono h-7 w-20 bg-transparent text-right outline-none" />
                   </span>
                 ) : (
                   on && <Money p={shareOf(p.id)} className="w-24 text-right text-sm" />
@@ -792,14 +793,14 @@ function ExpenseSheet({ people, me, onClose, onSave }: { people: Person[]; me: s
             );
           })}
         </ul>
-        {(tried || mode === "exact") && problem && total > 0 && <p role="alert" className="mt-2 pl-[60px] text-sm font-semibold text-[#A61E1E]">{problem}</p>}
-        {tried && !total && <p role="alert" className="mt-2 pl-[60px] text-sm font-semibold text-[#A61E1E]">{problem}</p>}
+        {(tried || mode === "exact") && problem && total > 0 && <p role="alert" className="pl-[60px] text-sm font-semibold leading-8 text-[#A61E1E]">{problem}</p>}
+        {tried && !total && <p role="alert" className="pl-[60px] text-sm font-semibold leading-8 text-[#A61E1E]">{problem}</p>}
         {total > 0 && !problem && (() => {
           const owed = split.shares.map((s) => s.owed);
           const lo = Math.min(...owed);
           const hi = Math.max(...owed);
           return (
-            <p className="mt-3 pl-[60px] text-base leading-snug" aria-live="polite">
+            <p className="pl-[60px] text-base leading-8" aria-live="polite">
               <span className="hand text-lg font-bold">{people.find((p) => p.id === payer)?.name}</span> {t("khata.paid")} <Money p={total} className="font-semibold" />
               {mode === "equal" && owed.length > 0 && (
                 <>

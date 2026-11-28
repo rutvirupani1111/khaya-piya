@@ -514,7 +514,6 @@ function Coupon({ room, memberId }: { room: RoomApi; memberId: string }) {
             {pay.state === "unpaid" && !settled && !v.isDemo && (
               <button type="button" onClick={() => setAsk(true)} className="tap press mt-3 w-full rounded-md border-2 border-dashed border-[#1B1A17] text-base font-semibold">{t("pay.didSend")}</button>
             )}
-            {pay.state === "sent" && <p className="mt-2 text-sm font-semibold">{t("pay.waiting")}</p>}
             {rejected && (
               <m.p role="alert" initial={{ x: -6 }} animate={{ x: [-6, 6, -3, 0] }} transition={{ duration: 0.4 }} className="mt-2 rounded-sm bg-[#A61E1E] px-2 py-1 text-sm font-semibold text-[#F6EED9]">
                 {payee} {t("pay.rejectedBy")}
@@ -528,12 +527,12 @@ function Coupon({ room, memberId }: { room: RoomApi; memberId: string }) {
           {nothing ? (
             <button type="button" onClick={toClaims} className="tap press w-full rounded-md bg-[#1B1A17] text-lg font-semibold text-[#F6EED9]">{t("pay.tapWhatYouAte")}</button>
           ) : pay.state === "sent" ? (
-            <div role="status" className="kot flex items-center justify-between gap-2 rounded-md px-3 py-1.5 shadow-lg">
-              <span className="flex items-center gap-2 font-semibold text-[var(--chutney-deep)]">
+            <div role="status" className="kot flex flex-wrap items-center justify-between gap-x-3 rounded-md px-3 py-1 shadow-lg">
+              <span className="flex min-h-11 items-center gap-2 font-semibold text-[var(--chutney-deep)]">
                 <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9.5l4 4 8-9" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
                 {t("pay.sentBar")}
               </span>
-              <button type="button" onClick={() => room.send({ type: "unmark_sent", memberId })} className="tap shrink-0 text-xs underline underline-offset-4 opacity-80">{t("pay.undoSent")}</button>
+              <button type="button" onClick={() => room.send({ type: "unmark_sent", memberId })} className="tap ml-auto shrink-0 text-xs underline underline-offset-4 opacity-80">{t("pay.undoSent")}</button>
             </div>
           ) : (
             <>
@@ -736,7 +735,8 @@ function Galla({ room }: { room: RoomApi }) {
             const isHost = mm.id === v.hostMemberId;
             return (
               <li key={mm.id} className="rounded-lg bg-[#3b2414] p-2 text-[#F6EED9] shadow-[inset_0_4px_10px_rgba(0,0,0,.6)]">
-                <div className="flex min-w-0 items-center gap-1"><Pattern seat={mm.seat} /><span className="hand min-w-0 truncate text-lg font-bold">{nameOf(mm)}</span>{!mm.joined && !isHost && <span className="shrink-0 text-[10px] opacity-60">(abhi nahi aaya)</span>}</div>
+                <div className="flex min-w-0 items-start gap-1"><span className="mt-1.5 shrink-0"><Pattern seat={mm.seat} /></span><span className="hand line-clamp-2 min-w-0 text-lg font-bold leading-tight [overflow-wrap:anywhere]">{nameOf(mm)}</span></div>
+                {!mm.joined && !isHost && <p className="text-[11px] leading-tight opacity-60">abhi link nahi khola</p>}
                 <Money p={total} className="display text-2xl" />
                 <AnimatePresence>
                   {(p.state === "sent" || p.state === "received" || p.state === "cash") && (
