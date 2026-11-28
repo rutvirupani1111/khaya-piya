@@ -735,7 +735,7 @@ function ExpenseSheet({ people, me, onClose, onSave }: { people: Person[]; me: s
 
   return (
     <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <m.div ref={ref} role="dialog" aria-modal="true" aria-label={t("khata.addExpense")} tabIndex={-1} className="ledger mx-auto max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl pb-6 pr-4 outline-none [background-attachment:local]" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={soft} onClick={(e) => e.stopPropagation()}>
+      <m.div ref={ref} role="dialog" aria-modal="true" aria-label={t("khata.addExpense")} tabIndex={-1} className="ledger mx-auto max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl pb-6 pr-4 pt-3 outline-none [background-attachment:local] [background-position:0_12px]" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={soft} onClick={(e) => e.stopPropagation()}>
         <h2 className="display ledger-row pl-[60px] text-3xl">{t("khata.addExpense")}</h2>
         {/* every row is a whole number of the ledger's 32 px bands, so writing sits between the rules */}
         <label className="block pl-[60px] text-sm font-semibold leading-8">{t("khata.what")}
