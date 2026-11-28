@@ -8,7 +8,8 @@ export const runtime = "nodejs";
 /** Discoverable credentials: the phone offers whichever KhayaPiya passkey it holds. */
 export async function POST(req: NextRequest) {
   if (badOrigin(req)) return fail("bad_origin", 403);
-  if (await limited(`auth:login:ip:${ipHash(req).toString("hex")}`, 20, 3600)) return tooMany();
+  const wait = await limited(`auth:login:ip:${ipHash(req).toString("hex")}`, 20, 3600);
+  if (wait) return tooMany(wait);
   const options = await generateAuthenticationOptions({ rpID: rp(req).rpID, userVerification: "preferred" });
   const res = NextResponse.json(options, { headers: { "Cache-Control": "no-store" } });
   await saveChallenge(res, options.challenge, "auth", null, null);

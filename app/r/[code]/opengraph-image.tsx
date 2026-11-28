@@ -10,30 +10,57 @@ export const contentType = "image/png";
 
 const clean = (s: string, n: number) => s.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim().slice(0, n);
 
+/** The eatery's own letters for the card: just the glyphs this card uses, fetched from Google Fonts as TTF. */
+async function font(family: string, text: string): Promise<ArrayBuffer | null> {
+  try {
+    const css = await (await fetch(`https://fonts.googleapis.com/css2?family=${family}&text=${encodeURIComponent(text)}`)).text();
+    const url = css.match(/src: url\((.+?)\) format\('(opentype|truetype)'\)/)?.[1];
+    return url ? await (await fetch(url)).arrayBuffer() : null;
+  } catch {
+    return null;
+  }
+}
+
 export default async function Image({ params }: { params: Promise<{ code: string }> }) {
   const code = (await params).code.toUpperCase();
   const room = /^[0-9A-HJKMNP-TV-Z]{7}$/.test(code) ? await loadRoom(null, code).catch(() => null) : null;
   const s = room && room.snapshot.status !== "closed" ? room.snapshot : null;
   const live = s !== null;
   const restaurant = s ? clean(s.restaurant || "Bill", 30).toUpperCase() : "KHAYAPIYA";
-  const host = s ? clean(s.members.find((m) => m.id === s.hostMemberId)?.name || "Host", 18) : "";
+  // the payee's own name, never the draft's placeholder seat "Main"
+  const seat = s?.members.find((m) => m.id === s.hostMemberId)?.name ?? "";
+  const host = s ? clean(s.payeeName?.trim() || (/^main$/i.test(seat.trim()) ? "" : seat) || "Host", 22) : "";
   const count = s ? s.items.length : 0;
   const line = live ? `${host} ne bill bhara. Tera hissa dekh.` : "Bill ka hisaab, ek paisa idhar udhar nahi.";
+  const foot = live ? `${count} ${count === 1 ? "cheez" : "cheezein"}` : "khaya-piya.vercel.app";
+  const room7 = live ? `ROOM ${code.slice(0, 3)} ${code.slice(3)}` : "";
+
+  const [rozha, kalam] = await Promise.all([
+    font("Rozha+One", `KhayaPiya${restaurant}UPI`),
+    font("Kalam:wght@700", `bill baanto, UPI se bhejo, khata saaf${line}${foot}${room7}0123456789`),
+  ]);
+  const fonts = [
+    ...(rozha ? [{ name: "Rozha", data: rozha, weight: 400 as const, style: "normal" as const }] : []),
+    ...(kalam ? [{ name: "Kalam", data: kalam, weight: 700 as const, style: "normal" as const }] : []),
+  ];
+  const display = rozha ? "Rozha" : "serif";
+  const hand = kalam ? "Kalam" : "sans-serif";
 
   return new ImageResponse(
     (
       <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: "#21352b", position: "relative" }}>
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 120, background: "linear-gradient(180deg, #8a5a34, #5b3b22)", display: "flex" }} />
-        <div style={{ position: "absolute", left: 60, top: 54, display: "flex", color: "#F4B400", fontSize: 56, fontWeight: 700, letterSpacing: -1 }}>KhayaPiya</div>
-        <div style={{ position: "absolute", left: 62, top: 128, display: "flex", color: "#f1ecdf", fontSize: 28, opacity: 0.85 }}>bill baanto, UPI se bhejo, khata saaf</div>
+        <div style={{ position: "absolute", left: 60, top: 50, display: "flex", color: "#F4B400", fontSize: 64, fontFamily: display }}>KhayaPiya</div>
+        <div style={{ position: "absolute", left: 62, top: 138, display: "flex", color: "#f1ecdf", fontSize: 30, opacity: 0.85, fontFamily: hand }}>bill baanto, UPI se bhejo, khata saaf</div>
         <div
           style={{
             display: "flex",
             flexDirection: "column",
+            position: "relative",
             width: 560,
             marginLeft: 380,
             marginTop: 40,
-            padding: "40px 44px 52px",
+            padding: "40px 44px 48px",
             background: "#f6eed9",
             color: "#1b1a17",
             transform: "rotate(-3deg)",
@@ -41,20 +68,22 @@ export default async function Image({ params }: { params: Promise<{ code: string
             borderRadius: 6,
           }}
         >
-          <div style={{ display: "flex", justifyContent: "center", fontSize: 30, letterSpacing: 3, fontWeight: 700 }}>{restaurant}</div>
-          <div style={{ display: "flex", marginTop: 18, borderTop: "3px dashed rgba(27,26,23,.35)" }} />
-          <div style={{ display: "flex", marginTop: 26, fontSize: 44, lineHeight: 1.15, fontWeight: 700 }}>{line}</div>
-          <div style={{ display: "flex", marginTop: 26, borderTop: "3px dashed rgba(27,26,23,.35)" }} />
-          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 20, fontSize: 26, opacity: 0.8 }}>
-            <span>{live ? `${count} ${count === 1 ? "cheez" : "cheezein"}` : "khaya-piya.vercel.app"}</span>
-            <span>{live ? `ROOM ${code.slice(0, 3)} ${code.slice(3)}` : ""}</span>
-          </div>
-          <div style={{ position: "absolute", right: 34, bottom: 22, display: "flex", padding: "4px 16px", border: "5px solid #a61e1e", color: "#a61e1e", fontSize: 34, fontWeight: 700, borderRadius: 10, transform: "rotate(-9deg)", opacity: 0.85 }}>
+          {/* the UPI stamp sits up on the chit's corner, clear of the room code */}
+          <div style={{ position: "absolute", right: -22, top: -26, display: "flex", padding: "2px 16px", border: "5px solid #a61e1e", color: "#a61e1e", background: "rgba(246,238,217,.9)", fontSize: 34, fontFamily: display, borderRadius: 10, transform: "rotate(9deg)", opacity: 0.9 }}>
             UPI
+          </div>
+          <div style={{ display: "flex", justifyContent: "center", fontSize: 34, letterSpacing: 2, fontFamily: display }}>{restaurant}</div>
+          <div style={{ display: "flex", marginTop: 16, borderTop: "3px dashed rgba(27,26,23,.35)" }} />
+          <div style={{ display: "flex", marginTop: 24, fontSize: 46, lineHeight: 1.15, fontFamily: hand }}>{line}</div>
+          <div style={{ display: "flex", marginTop: 24, borderTop: "3px dashed rgba(27,26,23,.35)" }} />
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 18, fontSize: 26, opacity: 0.8, fontFamily: hand }}>
+            <span>{foot}</span>
+            <span>{room7}</span>
           </div>
         </div>
       </div>
     ),
-    size,
+    // with no font fetched (offline build, Google down) the card still renders in the default face
+    fonts.length ? { ...size, fonts } : size,
   );
 }

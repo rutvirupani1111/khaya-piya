@@ -18,7 +18,8 @@ const Body = z.object({
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const u = await needUser(req, true);
   if (u instanceof Response) return u;
-  if (await limited(`entry:${u.id}`, 120, 3600)) return tooMany();
+  const wait = await limited(`entry:${u.id}`, 120, 3600);
+  if (wait) return tooMany(wait);
   const b = await body(req, (v) => Body.parse(v));
   if (b instanceof Response) return b;
   const r = await addEntry(u.id, (await ctx.params).id, { ...b, description: b.description || (b.kind === "settlement" ? "Hisaab barabar" : "Kharcha") });

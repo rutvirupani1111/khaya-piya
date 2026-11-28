@@ -4,11 +4,18 @@ import qrcode from "qrcode-generator";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { kvGet, kvSet } from "@/lib/draft";
 import { amountParam, type Charge } from "@/lib/money";
-import { applyOp, billOf, type Actor, type Op, type Snapshot } from "@/lib/room/ops";
+import { actorTag, applyOp, billOf, type Actor, type Op, type Snapshot } from "@/lib/room/ops";
+import { upiName } from "@/lib/upi";
 import { Coin, Jar, Mishri, Money, Odometer, Pattern, Seeds, Stamp, Thali, ink } from "./art";
 import { usePrefs } from "./Prefs";
+import { useSheet } from "./useSheet";
 
 type Snap = Snapshot & { me: Actor };
+
+/** The host's seat may still carry the draft's "Main" (Hindi for "me"): a friend would read it as themselves. */
+function seatName(v: Pick<Snap, "hostMemberId" | "payeeName">, mm: { id: string; name: string }) {
+  return mm.id === v.hostMemberId && /^main$/i.test(mm.name.trim()) && v.payeeName?.trim() ? `${v.payeeName.trim()} (galla)` : mm.name;
+}
 const snap = { type: "spring", stiffness: 520, damping: 34 } as const;
 const ease = [0.65, 0, 0.35, 1] as const;
 
@@ -32,6 +39,26 @@ function useRoom(initial: Snap, preview = false) {
   const [failed, setFailed] = useState(false);
   const lastChange = useRef(Date.now());
   const sending = useRef(false);
+  // bumped whenever this phone's identity changes (a join): any poll or op sent before that is stale on return
+  const epoch = useRef(0);
+  const latest = useRef(server);
+  latest.current = server;
+  const adopt = useCallback((s: Snap) => {
+    epoch.current += 1;
+    lastChange.current = Date.now();
+    latest.current = s;
+    setServer(s);
+  }, []);
+  /** A snapshot from the network, unless it was asked for before the last join or would undo this phone's seat. */
+  const take = useCallback((s: Snap, sentAt: number) => {
+    if (sentAt !== epoch.current) return false;
+    const cur = latest.current;
+    // a seat only goes away with a newer version (the host freed it); an older answer never takes it back
+    if (cur.me.memberId && !s.me.memberId && !s.me.isHost && s.version <= cur.version) return false;
+    latest.current = s;
+    setServer(s);
+    return true;
+  }, []);
   const restored = useRef(false);
   const boxKey = `outbox:${initial.code}`;
 
@@ -67,10 +94,11 @@ function useRoom(initial: Snap, preview = false) {
     let delay = 1000;
     for (let attempt = 0; attempt < 6; attempt++) {
       try {
+        const sentAt = epoch.current;
         const r = await fetch(`/api/r/${server.code}/ops`, { method: "POST", headers: { "Content-Type": "application/json", ...devHeader() }, body: JSON.stringify({ baseVersion: server.version, ops: batch }) });
         if (r.ok) {
           const j = await r.json();
-          setServer(j.snapshot);
+          take(j.snapshot, sentAt);
           setOutbox((o) => o.filter((x) => !batch.some((b) => b.opId === x.opId)));
           setFailed(false);
           lastChange.current = Date.now();
@@ -86,7 +114,7 @@ function useRoom(initial: Snap, preview = false) {
       delay = Math.min(delay * 2, 60000);
     }
     sending.current = false;
-  }, [outbox, server.code, server.version]);
+  }, [outbox, server.code, server.version, take]);
 
   useEffect(() => {
     flush();
@@ -106,13 +134,17 @@ function useRoom(initial: Snap, preview = false) {
       if (stop) return;
       if (!document.hidden && !done()) {
         try {
-          const r = await fetch(`/api/r/${server.code}?v=${server.version}${preview ? "&as=guest" : ""}`, { headers: devHeader(), cache: "no-store" });
+          const sentAt = epoch.current;
+          // the version and who this phone is travel together, so a 304 never keeps a stale identity
+          const r = await fetch(`/api/r/${server.code}?v=${encodeURIComponent(`${server.version}.${actorTag(server.me)}`)}${preview ? "&as=guest" : ""}`, { headers: devHeader(), cache: "no-store" });
+          if (stop) return;
           if (r.status === 200) {
-            setServer(await r.json());
-            lastChange.current = Date.now();
+            const j = (await r.json()) as Snap;
+            if (!stop && take(j, sentAt)) lastChange.current = Date.now();
           }
         } catch {}
       }
+      if (stop) return;
       const idle = Date.now() - lastChange.current;
       timer = setTimeout(tick, idle < 30000 ? 2000 : idle < 120000 ? 5000 : 10000);
     };
@@ -120,14 +152,14 @@ function useRoom(initial: Snap, preview = false) {
     const vis = () => { if (!document.hidden) { clearTimeout(timer); tick(); } };
     document.addEventListener("visibilitychange", vis);
     return () => { stop = true; clearTimeout(timer); document.removeEventListener("visibilitychange", vis); };
-  }, [server, preview]);
+  }, [server, preview, take]);
 
   const send = (op: Omit<Op, "opId">) => {
     if (preview) return;
     lastChange.current = Date.now();
     setOutbox((o) => [...o, { ...op, opId: crypto.randomUUID() } as Op]);
   };
-  return { view, setServer, send, pending: outbox.length, failed, retry: flush, preview };
+  return { view, adopt, send, pending: outbox.length, failed, retry: flush, preview };
 }
 
 export function Room({ initial, preview = false }: { initial: Snap; preview?: boolean }) {
@@ -210,7 +242,7 @@ function Folder({ room, handedOver = false }: { room: RoomApi; handedOver?: bool
                 style={{ transformStyle: "preserve-3d", backfaceVisibility: "hidden" }}
               >
                 <p className="display foil text-3xl">{v.restaurant || "KhayaPiya"}</p>
-                <p className="mt-3">{v.payeeName?.trim() || host?.name || "Host"} ne bill bhara</p>
+                <p className="mt-3">{v.payeeName?.trim() || (host ? seatName(v, host) : "Host")} ne bill bhara</p>
                 <p className="display mt-2 text-4xl text-[var(--haldi)]"><Money p={v.bill.computedTotal} /></p>
                 <button ref={btnRef} type="button" onClick={open} className="tap press mt-6 min-h-12 rounded-full bg-[var(--haldi)] px-7 text-lg font-semibold text-[#1B1A17]">{t("folder.open")}</button>
                 <p className="mt-2 text-xs opacity-70">Swipe up ya scroll karo</p>
@@ -246,12 +278,19 @@ function GuestPage({ room, nameRef, handedOver }: { room: RoomApi; nameRef: Reac
   const join = async () => {
     setBusy(true);
     setErr("");
-    const r = await fetch(`/api/r/${v.code}/join`, { method: "POST", headers: { "Content-Type": "application/json", ...devHeader() }, body: JSON.stringify({ name, seat }) });
-    const j = await r.json();
+    let r: Response;
+    let j: Snap & { error?: string; devToken?: string };
+    try {
+      r = await fetch(`/api/r/${v.code}/join`, { method: "POST", headers: { "Content-Type": "application/json", ...devHeader() }, body: JSON.stringify({ name, seat }) });
+      j = await r.json();
+    } catch {
+      setBusy(false);
+      return setErr("Network nahi mila. Ek baar phir dabao.");
+    }
     setBusy(false);
-    if (!r.ok) return setErr(j.error);
-    try { localStorage.setItem("kp_dev", j.devToken); } catch {}
-    room.setServer(j);
+    if (!r.ok) return setErr(j.error || "Seat nahi mili. Ek baar phir dabao.");
+    try { if (j.devToken) localStorage.setItem("kp_dev", j.devToken); } catch {}
+    room.adopt(j);
   };
   const placeholders = v.members.filter((mm) => !mm.joined && mm.id !== v.hostMemberId);
   const [stale, setStale] = useState(false);
@@ -333,7 +372,7 @@ function ClaimList({ room, canClaim, onEdit }: { room: RoomApi; canClaim: boolea
   };
   const editable = !!onEdit && (v.status === "open" || v.status === "locked");
   return (
-    <section className="kot torn-bottom mt-4 rounded-t-md px-3 pt-3">
+    <section id="kaun-khaya" className="kot torn-bottom mt-4 scroll-mt-16 rounded-t-md px-3 pt-3">
       <h2 className="display text-2xl">{t("table.title")}</h2>
       <ul className="mt-2 divide-y divide-dashed divide-[#1B1A1740]">
         {v.items.map((it) => {
@@ -356,8 +395,8 @@ function ClaimList({ room, canClaim, onEdit }: { room: RoomApi; canClaim: boolea
                         initial={mineStamp ? { scale: 1.4, rotate: -8, opacity: 0 } : { scale: 1, rotate: -3, opacity: 0.55 }}
                         animate={{ scale: 1, rotate: -3, opacity: mineStamp && pending ? 0.55 : 1 }}
                         transition={mineStamp ? snap : { delay: 1.1, duration: 0.3 }}
-                        className="-ml-1 inline-grid size-7 place-items-center rounded border-2 bg-[#fffaf0] text-xs font-extrabold" style={{ borderColor: ink(mm.seat).fill, color: ink(mm.seat).text }} aria-label={`${mm.name} ne claim kiya`}>
-                        {mm.name.slice(0, 1).toUpperCase()}
+                        className="-ml-1 inline-grid size-7 place-items-center rounded border-2 bg-[#fffaf0] text-xs font-extrabold" style={{ borderColor: ink(mm.seat).fill, color: ink(mm.seat).text }} aria-label={`${seatName(v, mm)} ne claim kiya`}>
+                        {seatName(v, mm).slice(0, 1).toUpperCase()}
                       </m.span>
                     );
                   })}
@@ -366,7 +405,7 @@ function ClaimList({ room, canClaim, onEdit }: { room: RoomApi; canClaim: boolea
               </button>
               {canClaim && mineC && others.length > 0 && it.qty === 1 && !okd.includes(it.id) && (
                 <m.div initial={{ y: -6, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-                  <span className="rounded-full bg-[var(--haldi)] px-2 py-1 font-semibold text-[#1B1A17]">{others.length === 1 ? `${v.members.find((x) => x.id === others[0].memberId)?.name} ${t("claim.shared")}` : `${cl.length} ${t("claim.sharedMany")}`}</span>
+                  <span className="rounded-full bg-[var(--haldi)] px-2 py-1 font-semibold text-[#1B1A17]">{others.length === 1 ? `${(() => { const o = v.members.find((x) => x.id === others[0].memberId); return o ? seatName(v, o) : ""; })()} ${t("claim.shared")}` : `${cl.length} ${t("claim.sharedMany")}`}</span>
                   <button type="button" className="tap press rounded bg-[#1B1A17] px-2 font-semibold text-[#F6EED9]" onClick={() => fine(it.id)}>{t("claim.ok")}</button>
                   <button type="button" className="tap press rounded border px-2" onClick={() => room.send({ type: "unclaim", itemId: it.id, memberId: me })}>{t("claim.notMine")}</button>
                 </m.div>
@@ -405,9 +444,15 @@ function Coupon({ room, memberId }: { room: RoomApi; memberId: string }) {
   const [copied, setCopied] = useState(false);
   const [big, setBig] = useState(false);
   const tapped = useRef(0);
+  const couponRef = useRef<HTMLElement>(null);
   const vpa = v.vpa ?? "";
-  const url = `upi://pay?pa=${encodeURIComponent(vpa)}&pn=${encodeURIComponent((v.payeeName || "Host").slice(0, 40))}&am=${amountParam(mb.total)}&cu=INR&tn=${encodeURIComponent(`KhayaPiya ${v.code}`.slice(0, 40))}`;
+  const host = v.members.find((x) => x.id === v.hostMemberId);
+  const payee = v.payeeName?.trim() || (host ? seatName(v, host) : "Host");
+  // UPI apps want the payee name in plain letters; the page keeps it exactly as the host typed it
+  const url = `upi://pay?pa=${encodeURIComponent(vpa)}&pn=${encodeURIComponent(upiName(payee, "Host"))}&am=${amountParam(mb.total)}&cu=INR&tn=${encodeURIComponent(`KhayaPiya ${v.code}`.slice(0, 40))}`;
+  const nothing = mb.total <= 0;
   const qr = (() => {
+    if (nothing) return "";
     const q = qrcode(0, "M");
     q.addData(url);
     q.make();
@@ -418,11 +463,17 @@ function Coupon({ room, memberId }: { room: RoomApi; memberId: string }) {
     document.addEventListener("visibilitychange", on);
     return () => document.removeEventListener("visibilitychange", on);
   }, []);
+  // "Nahi aaya" from the host: bring the coupon into view so the guest sees why
+  const rejected = pay.state === "unpaid" && !!pay.rejectedAt;
+  useEffect(() => {
+    if (rejected) couponRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [rejected, pay.rejectedAt]);
   const ios = typeof navigator !== "undefined" && /iPhone|iPad/.test(navigator.userAgent);
   const settled = pay.state === "received" || pay.state === "cash";
+  const toClaims = () => document.getElementById("kaun-khaya")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   return (
-    <section className="relative mt-5">
+    <section ref={couponRef} className="relative mt-5 scroll-mt-20">
       <div className="coupon-edge kot rounded-md p-4 shadow-lg">
         <div className="flex items-center justify-between">
           <span className="hand text-2xl font-bold" style={{ color: ink(mm.seat).text }}>{mm.name}</span>
@@ -431,59 +482,104 @@ function Coupon({ room, memberId }: { room: RoomApi; memberId: string }) {
         <ul className="mono mt-2 text-[13px]">
           {mb.lines.map((l) => {
             const it = v.items.find((i) => i.id === l.itemId);
-            return <li key={l.itemId} className="flex justify-between"><span className="truncate">{it?.name} {l.of > l.weight ? `${l.weight}/${l.of}` : ""}</span><Money p={l.share} /></li>;
+            return <li key={l.itemId} className="flex justify-between gap-2"><span className="min-w-0 truncate">{it?.name} {l.of > l.weight ? `${l.weight}/${l.of}` : ""}</span><Money p={l.share} className="shrink-0" /></li>;
           })}
-          {Object.entries(mb.charges).map(([cid, a]) => <li key={cid} className="flex justify-between opacity-80"><span>{v.charges.find((c) => c.id === cid)?.label ?? "Round off"}</span><Money p={a} sign /></li>)}
+          {Object.entries(mb.charges).map(([cid, a]) => <li key={cid} className="flex justify-between gap-2 opacity-80"><span className="min-w-0 truncate">{v.charges.find((c) => c.id === cid)?.label ?? "Round off"}</span><Money p={a} sign className="shrink-0" /></li>)}
           {v.bill.bonuses.filter((b) => b.memberId === memberId).map((b, i) => <li key={i} className="hand flex items-center gap-1 text-[var(--chai)]"><Coin size={14} /> +1 paisa ({b.label}): remainder sabse bada tha</li>)}
         </ul>
-        {/* PAID and MILA land beside the total, where the money is, instead of over a line of the bill */}
-        <div className="mt-2 flex min-h-14 items-center justify-between gap-2 border-t-2 border-dashed border-[#1B1A1760] pt-2">
-          <span className="shrink-0">
-            {(pay.state === "sent" || settled) && (
-              <m.span key={pay.state} className="inline-block" initial={{ scale: 1.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={snap}>
-                {settled ? <Stamp text={pay.state === "cash" ? "CASH" : "MILA"} color="var(--chutney-deep)" rotate={4} /> : <Stamp text="PAID" color="var(--stamp-red)" />}
-              </m.span>
+        {nothing ? (
+          <p className="hand mt-3 border-t-2 border-dashed border-[#1B1A1760] pt-3 text-lg leading-snug">Abhi tere naam kuch nahi. Upar <b>Kaun khaya?</b> mein jo khaya us line pe tap karo, hissa yahan ban jayega.</p>
+        ) : (
+          <>
+            {/* PAID and MILA land beside the total, where the money is, instead of over a line of the bill */}
+            <div className="mt-2 flex min-h-14 items-center justify-between gap-2 border-t-2 border-dashed border-[#1B1A1760] pt-2">
+              <span className="shrink-0">
+                {(pay.state === "sent" || settled) && (
+                  <m.span key={pay.state} className="inline-block" initial={{ scale: 1.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={snap}>
+                    {settled ? <Stamp text={pay.state === "cash" ? "CASH" : "MILA"} color="var(--chutney-deep)" rotate={4} /> : <Stamp text="PAID" color="var(--stamp-red)" />}
+                  </m.span>
+                )}
+              </span>
+              <span className="display text-4xl"><Money p={mb.total} /></span>
+            </div>
+            <div className={`mt-3 flex items-center gap-3 ${ios ? "flex-col-reverse" : ""}`}>
+              <button type="button" onClick={() => setBig(!big)} aria-label={t("pay.scan")} className={`shrink-0 rounded bg-white p-1 transition-[width] ${big ? "w-full" : "w-28"}`} dangerouslySetInnerHTML={{ __html: qr }} />
+              <div className="min-w-0 text-xs">
+                <p className="font-semibold">{t("pay.scan")}</p>
+                <p className="mono mt-0.5 break-all">{v.vpaMasked}</p>
+                <button type="button" className="tap press mt-1 rounded border border-[#1B1A17] px-2 font-semibold" onClick={async () => { await navigator.clipboard.writeText(vpa).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : t("pay.copy")}</button>
+              </div>
+            </div>
+            {/* paid from another phone or a laptop: there is no UPI app here to come back from, so say it by hand */}
+            {pay.state === "unpaid" && !settled && !v.isDemo && (
+              <button type="button" onClick={() => setAsk(true)} className="tap press mt-3 w-full rounded-md border-2 border-dashed border-[#1B1A17] text-base font-semibold">{t("pay.didSend")}</button>
             )}
-          </span>
-          <span className="display text-4xl"><Money p={mb.total} /></span>
-        </div>
-        <div className={`mt-3 flex items-center gap-3 ${ios ? "flex-col-reverse" : ""}`}>
-          <button type="button" onClick={() => setBig(!big)} aria-label={t("pay.scan")} className={`shrink-0 rounded bg-white p-1 transition-[width] ${big ? "w-full" : "w-28"}`} dangerouslySetInnerHTML={{ __html: qr }} />
-          <div className="text-xs">
-            <p className="mono">{v.vpaMasked}</p>
-            <button type="button" className="tap press mt-1 rounded border border-[#1B1A17] px-2 font-semibold" onClick={async () => { await navigator.clipboard.writeText(vpa).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : t("pay.copy")}</button>
-          </div>
-        </div>
-        {pay.state === "sent" && <p className="mt-2 text-sm font-semibold">{t("pay.waiting")}</p>}
-        {pay.state === "unpaid" && pay.rejectedAt && (
-          <m.p role="alert" initial={{ x: -6 }} animate={{ x: [-6, 6, -3, 0] }} transition={{ duration: 0.4 }} className="mt-2 rounded-sm bg-[#A61E1E] px-2 py-1 text-sm font-semibold text-[#F6EED9]">
-            {v.payeeName?.trim() || v.members.find((x) => x.id === v.hostMemberId)?.name || "Host"} {t("pay.rejectedBy")}
-          </m.p>
+            {pay.state === "sent" && <p className="mt-2 text-sm font-semibold">{t("pay.waiting")}</p>}
+            {rejected && (
+              <m.p role="alert" initial={{ x: -6 }} animate={{ x: [-6, 6, -3, 0] }} transition={{ duration: 0.4 }} className="mt-2 rounded-sm bg-[#A61E1E] px-2 py-1 text-sm font-semibold text-[#F6EED9]">
+                {payee} {t("pay.rejectedBy")}
+              </m.p>
+            )}
+          </>
         )}
       </div>
       {!settled && (
         <div className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-xl px-4 pb-4 pt-2" style={{ background: "linear-gradient(transparent, var(--bg) 35%)" }}>
-          {pay.state === "sent" ? (
-            <button type="button" onClick={() => room.send({ type: "unmark_sent", memberId })} className="tap press w-full rounded-md border-2 border-current text-lg font-semibold">{t("undo")}</button>
-          ) : v.isDemo ? (
-            <button type="button" onClick={() => setAsk(true)} className="tap press w-full rounded-md bg-[var(--stamp-red-deep)] text-lg font-semibold text-[#F6EED9]">{t("pay.demo")}</button>
+          {nothing ? (
+            <button type="button" onClick={toClaims} className="tap press w-full rounded-md bg-[#1B1A17] text-lg font-semibold text-[#F6EED9]">{t("pay.tapWhatYouAte")}</button>
+          ) : pay.state === "sent" ? (
+            <div role="status" className="kot flex items-center justify-between gap-2 rounded-md px-3 py-1.5 shadow-lg">
+              <span className="flex items-center gap-2 font-semibold text-[var(--chutney-deep)]">
+                <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9.5l4 4 8-9" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                {t("pay.sentBar")}
+              </span>
+              <button type="button" onClick={() => room.send({ type: "unmark_sent", memberId })} className="tap shrink-0 text-xs underline underline-offset-4 opacity-80">{t("pay.undoSent")}</button>
+            </div>
           ) : (
-            <a href={url} onClick={() => (tapped.current = Date.now())} className="tap press grid w-full place-items-center rounded-md bg-[var(--stamp-red-deep)] text-lg font-semibold text-[#F6EED9]">{t("pay.cta")} ₹{amountParam(mb.total)}</a>
+            <>
+              {rejected && <p role="alert" className="mb-1.5 rounded-sm bg-[#A61E1E] px-3 py-1 text-center text-sm font-semibold text-[#F6EED9] shadow">{t("pay.rejectedBar")}</p>}
+              {v.isDemo ? (
+                <button type="button" onClick={() => setAsk(true)} className="tap press w-full rounded-md bg-[var(--stamp-red-deep)] text-lg font-semibold text-[#F6EED9]">{t("pay.demo")}</button>
+              ) : (
+                <a href={url} onClick={() => (tapped.current = Date.now())} className="tap press grid w-full place-items-center rounded-md bg-[var(--stamp-red-deep)] text-lg font-semibold text-[#F6EED9]">{t("pay.cta")} ₹{amountParam(mb.total)}</a>
+              )}
+            </>
           )}
         </div>
       )}
-      <AnimatePresence>
-        {ask && (
-          <m.div role="dialog" aria-modal="true" className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-xl rounded-t-2xl bg-[var(--kot-paper)] p-4 text-[#1B1A17] shadow-2xl" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap}>
-            <p className="display text-3xl">{t("pay.ask")}</p>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <button type="button" className="tap press rounded-md bg-[var(--chutney-deep)] font-semibold text-white" onClick={() => { room.send({ type: "mark_sent", memberId }); setAsk(false); }}>{t("pay.yes")}</button>
-              <button type="button" className="tap press rounded-md border border-[#1B1A17]" onClick={() => setAsk(false)}>{t("pay.no")}</button>
-            </div>
-          </m.div>
-        )}
-      </AnimatePresence>
+      <AnimatePresence>{ask && <SentSheet onYes={() => { room.send({ type: "mark_sent", memberId }); setAsk(false); }} onClose={() => setAsk(false)} />}</AnimatePresence>
     </section>
+  );
+}
+
+function SentSheet({ onYes, onClose }: { onYes: () => void; onClose: () => void }) {
+  const { t } = usePrefs();
+  const ref = useSheet<HTMLDivElement>(onClose);
+  return (
+    <m.div ref={ref} role="dialog" aria-modal="true" aria-label={t("pay.ask")} tabIndex={-1} className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-xl rounded-t-2xl bg-[var(--kot-paper)] p-4 text-[#1B1A17] shadow-2xl outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap}>
+      <p className="display text-3xl">{t("pay.ask")}</p>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <button type="button" data-autofocus className="tap press rounded-md bg-[var(--chutney-deep)] font-semibold text-white" onClick={onYes}>{t("pay.yes")}</button>
+        <button type="button" className="tap press rounded-md border border-[#1B1A17]" onClick={onClose}>{t("pay.no")}</button>
+      </div>
+    </m.div>
+  );
+}
+
+/** "Pakka?" in the room's own paper, instead of the browser's grey confirm box. */
+function ConfirmSheet({ title, body, yes, onYes, onClose }: { title: string; body?: string; yes: string; onYes: () => void; onClose: () => void }) {
+  const ref = useSheet<HTMLDivElement>(onClose);
+  return (
+    <m.div className="fixed inset-0 z-[60] flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={(e: React.MouseEvent) => { e.stopPropagation(); onClose(); }}>
+      <m.div ref={ref} role="alertdialog" aria-modal="true" aria-label={title} tabIndex={-1} className="kot mx-auto w-full max-w-xl rounded-t-2xl px-4 pb-6 pt-4 outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+        <h2 className="display text-3xl leading-tight">{title}</h2>
+        {body && <p className="hand mt-1 text-lg leading-snug">{body}</p>}
+        <div className="mt-4 flex gap-2">
+          <button type="button" data-autofocus onClick={onClose} className="tap press rounded-md border border-[#1B1A17] px-4 font-semibold">Nahi</button>
+          <button type="button" onClick={() => { onYes(); onClose(); }} className="tap press flex-1 rounded-md bg-[var(--stamp-red-deep)] text-lg font-semibold text-[#F6EED9]">{yes}</button>
+        </div>
+      </m.div>
+    </m.div>
   );
 }
 
@@ -524,9 +620,10 @@ function Galla({ room }: { room: RoomApi }) {
   const [undo, setUndo] = useState<{ memberId: string; label: string; key: number } | null>(null);
   const [editing, setEditing] = useState<string | null | undefined>(undefined);
   const [charge, setCharge] = useState<string | null>(null);
-  const [seatName, setSeatName] = useState("");
+  const [newSeat, setNewSeat] = useState("");
   const [sound, setSound] = useState(false);
   const [ring, setRing] = useState(0);
+  const [sure, setSure] = useState<null | { title: string; body?: string; yes: string; run: () => void }>(null);
   const prevStates = useRef<Record<string, string> | null>(null);
   useEffect(() => {
     try { setSound(localStorage.getItem("kp_bell") === "1"); } catch {}
@@ -549,10 +646,10 @@ function Galla({ room }: { room: RoomApi }) {
     if (nx) strike();
   };
   const addSeat = () => {
-    const n = seatName.trim().slice(0, 24);
+    const n = newSeat.trim().slice(0, 24);
     if (!n) return;
     room.send({ type: "add_seat", id: crypto.randomUUID(), name: n });
-    setSeatName("");
+    setNewSeat("");
   };
   useEffect(() => {
     if (!undo) return;
@@ -562,6 +659,7 @@ function Galla({ room }: { room: RoomApi }) {
   useEffect(() => {
     if (v.status === "final") noteFinal(v.code);
   }, [v.status, v.code]);
+  const nameOf = (mm: { id: string; name: string }) => seatName(v, mm);
   const settleWith = (type: "confirm_received" | "mark_cash", memberId: string, name: string) => {
     room.send({ type, memberId });
     setUndo({ memberId, label: `${name}: ${type === "mark_cash" ? "cash mila" : "mila"}`, key: Date.now() });
@@ -638,7 +736,7 @@ function Galla({ room }: { room: RoomApi }) {
             const isHost = mm.id === v.hostMemberId;
             return (
               <li key={mm.id} className="rounded-lg bg-[#3b2414] p-2 text-[#F6EED9] shadow-[inset_0_4px_10px_rgba(0,0,0,.6)]">
-                <div className="flex items-center gap-1"><Pattern seat={mm.seat} /><span className="hand text-lg font-bold">{mm.name}</span>{!mm.joined && !isHost && <span className="text-[10px] opacity-60">(abhi nahi aaya)</span>}</div>
+                <div className="flex min-w-0 items-center gap-1"><Pattern seat={mm.seat} /><span className="hand min-w-0 truncate text-lg font-bold">{nameOf(mm)}</span>{!mm.joined && !isHost && <span className="shrink-0 text-[10px] opacity-60">(abhi nahi aaya)</span>}</div>
                 <Money p={total} className="display text-2xl" />
                 <AnimatePresence>
                   {(p.state === "sent" || p.state === "received" || p.state === "cash") && (
@@ -650,12 +748,14 @@ function Galla({ room }: { room: RoomApi }) {
                 </AnimatePresence>
                 {isHost ? <p className="text-xs opacity-70">Tera hissa</p> : (
                   <div className="mt-1 flex flex-wrap gap-1 text-xs font-semibold">
+                    {/* nothing on this seat yet: there is nothing to collect or remind about */}
+                    {total === 0 && p.state === "unpaid" && <p className="w-full text-[11px] font-normal opacity-70">Abhi kuch nahi khaya</p>}
                     {p.state === "sent" && <button type="button" className="tap press rounded bg-[var(--chutney)] px-2 text-white" onClick={() => settleWith("confirm_received", mm.id, mm.name)}>{t("host.received")}</button>}
                     {p.state === "sent" && <button type="button" className="tap press rounded border px-2" onClick={() => room.send({ type: "reject_received", memberId: mm.id })}>{t("host.notReceived")}</button>}
-                    {p.state === "unpaid" && <button type="button" className="tap press rounded border px-2" onClick={() => settleWith("mark_cash", mm.id, mm.name)}>{t("host.cash")}</button>}
-                    {p.state === "unpaid" && <a className="tap press grid place-items-center rounded border px-2" target="_blank" rel="noopener" href={`https://wa.me/?text=${encodeURIComponent(`${mm.name}, ${v.restaurant || "bill"} ka tera hissa ₹${amountParam(total)} hai. Yahan dekh aur bhej: ${link}`)}`}>{t("host.nudge")}</a>}
+                    {p.state === "unpaid" && total > 0 && <button type="button" className="tap press rounded border px-2" onClick={() => settleWith("mark_cash", mm.id, mm.name)}>{t("host.cash")}</button>}
+                    {p.state === "unpaid" && total > 0 && <a className="tap press grid place-items-center rounded border px-2" target="_blank" rel="noopener" href={`https://wa.me/?text=${encodeURIComponent(`${mm.name}, ${v.restaurant || "bill"} ka tera hissa ₹${amountParam(total)} hai. Yahan dekh aur bhej: ${link}`)}`}>{t("host.nudge")}</a>}
                     {(p.state === "received" || p.state === "cash") && <Stamp text="MILA" color="#5CC98A" rotate={4} />}
-                    {mm.joined && p.state === "unpaid" && <button type="button" className="tap press rounded border border-dashed px-2 opacity-80" onClick={() => confirm(`${mm.name} ki seat khali karein? Wo dobara link khol ke apni seat le sakta hai.`) && room.send({ type: "reset_seat_device", memberId: mm.id })}>Seat khali karo</button>}
+                    {mm.joined && p.state === "unpaid" && <button type="button" className="tap press rounded border border-dashed px-2 opacity-80" onClick={() => setSure({ title: `${mm.name} ki seat khali karein?`, body: "Wo dobara link khol ke apni seat le sakta hai.", yes: "Haan, khali karo", run: () => room.send({ type: "reset_seat_device", memberId: mm.id }) })}>Seat khali karo</button>}
                   </div>
                 )}
               </li>
@@ -666,8 +766,8 @@ function Galla({ room }: { room: RoomApi }) {
 
       {(v.status === "open" || v.status === "locked") && v.members.length < 20 && (
         <div className="mt-3 flex gap-2">
-          <input value={seatName} onChange={(e) => setSeatName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addSeat()} maxLength={24} placeholder="Dost ka naam" aria-label="Nayi seat ka naam" className="kot tap hand min-w-0 flex-1 rounded px-2 text-lg" />
-          <button type="button" onClick={addSeat} disabled={!seatName.trim()} className="tap press rounded-md bg-[#1B1A17] px-3 font-semibold text-[#F6EED9] disabled:opacity-40">{t("host.addSeat")}</button>
+          <input value={newSeat} onChange={(e) => setNewSeat(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addSeat()} maxLength={24} placeholder="Dost ka naam" aria-label="Nayi seat ka naam" className="kot tap hand min-w-0 flex-1 rounded px-2 text-lg" />
+          <button type="button" onClick={addSeat} disabled={!newSeat.trim()} className="tap press rounded-md bg-[#1B1A17] px-3 font-semibold text-[#F6EED9] disabled:opacity-40">{t("host.addSeat")}</button>
         </div>
       )}
 
@@ -695,16 +795,19 @@ function Galla({ room }: { room: RoomApi }) {
         {v.status === "locked" && <button type="button" className="tap press rounded-md border border-current px-3" onClick={() => room.send({ type: "unlock" })}>Unlock</button>}
         {v.status !== "final" && v.status !== "closed" && <button type="button" disabled={v.bill.unclaimed.length > 0 || v.bill.diff !== 0} className="tap press rounded-md bg-[var(--chutney-deep)] px-3 text-white disabled:opacity-40" onClick={() => room.send({ type: "finalize" })}>{t("host.finalize")}</button>}
         {v.status === "final" && <button type="button" className="tap press rounded-md border border-current px-3" onClick={() => room.send({ type: "reopen" })}>Re-open</button>}
-        {v.status !== "closed" && <button type="button" className="tap press rounded-md border border-[var(--stamp-red)] px-3 text-[var(--stamp-red)]" onClick={() => confirm("Room band? Naam aur UPI ID mit jayenge.") && room.send({ type: "close" })}>{t("host.close")}</button>}
+        {v.status !== "closed" && <button type="button" className="tap press rounded-md border border-[var(--stamp-red)] px-3 text-[var(--stamp-red)]" onClick={() => setSure({ title: "Room band karein?", body: "Sabke naam aur tera UPI ID mit jayenge. Dost phir hissa nahi dekh payenge.", yes: "Haan, band karo", run: () => room.send({ type: "close" }) })}>{t("host.close")}</button>}
         <span className="hand self-center text-lg opacity-80">Room {({ open: "khula hai", locked: "lock hai", final: "pakka ho gaya", closed: "band hai" } as Record<string, string>)[v.status] ?? v.status}</span>
       </section>
       {v.status !== "closed" && <Handover code={v.code} />}
-      <div className="mt-4 flex justify-center opacity-80"><Jar label="Galla" amount={`₹${amountParam(got)}`} color="#B87333" /></div>
-      <div className="mt-2 flex justify-center"><Thali seat={1} name={v.members[0]?.name ?? "M"} size={56} /></div>
+      {/* the galla fills as the money comes in: empty at ₹0, full when every friend has paid */}
+      <div className="mt-4 flex justify-center opacity-80"><Jar label="Galla" amount={`₹${amountParam(got)}`} color="#B87333" fill={got + due > 0 ? got / (got + due) : 0} /></div>
+      <div className="mt-2 flex justify-center"><Thali seat={1} name={v.members[0] ? nameOf(v.members[0]) : "M"} size={56} /></div>
+      <AnimatePresence>{sure && <ConfirmSheet title={sure.title} body={sure.body} yes={sure.yes} onYes={sure.run} onClose={() => setSure(null)} />}</AnimatePresence>
       <AnimatePresence>
         {undo && (
-          <m.div key={undo.key} role="status" initial={{ y: 60, opacity: 0, rotate: -2 }} animate={{ y: 0, opacity: 1, rotate: -1 }} exit={{ y: 60, opacity: 0 }} transition={snap} className="kot fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center gap-3 overflow-hidden rounded-sm px-3 py-2 shadow-2xl">
-            <span className="hand flex-1 text-lg font-bold">{undo.label}</span>
+          // a slim banner along the top, so it never sits over the next seats' buttons
+          <m.div key={undo.key} role="status" initial={{ y: -50, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -50, opacity: 0 }} transition={snap} className="kot fixed inset-x-0 top-0 z-50 mx-auto flex max-w-xl items-center gap-3 overflow-hidden rounded-b-md px-4 py-1.5 shadow-xl">
+            <span className="hand min-w-0 flex-1 truncate text-lg font-bold">{undo.label}</span>
             <button type="button" className="tap press rounded-md bg-[#1B1A17] px-3 font-semibold text-[#F6EED9]" onClick={() => { room.send({ type: "undo_confirm", memberId: undo.memberId }); setUndo(null); }}>{t("undo")}</button>
             <m.span className="absolute inset-x-0 bottom-0 h-1 origin-left bg-[var(--chutney)]" initial={{ scaleX: 1 }} animate={{ scaleX: 0 }} transition={{ duration: 5, ease: "linear" }} />
           </m.div>
@@ -722,6 +825,8 @@ function HostItemSheet({ room, itemId, onClose }: { room: RoomApi; itemId: strin
   const [amt, setAmt] = useState(it ? (it.amount / 100).toFixed(2) : "");
   const [qty, setQty] = useState(it?.qty ?? 1);
   const [err, setErr] = useState("");
+  const [sure, setSure] = useState(false);
+  const ref = useSheet<HTMLDivElement>(onClose);
   const claimed = new Set(v.claims.filter((c) => c.itemId === itemId).map((c) => c.memberId));
   const save = () => {
     const m = amt.replace(/,/g, "").trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
@@ -734,7 +839,7 @@ function HostItemSheet({ room, itemId, onClose }: { room: RoomApi; itemId: strin
   };
   return (
     <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <m.div role="dialog" aria-modal="true" aria-label={it ? "Line badlo" : "Nayi line"} className="kot mx-auto w-full max-w-xl rounded-t-2xl px-4 pb-6 pt-4" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+      <m.div ref={ref} role="dialog" aria-modal="true" aria-label={it ? "Line badlo" : "Nayi line"} tabIndex={-1} className="kot mx-auto w-full max-w-xl rounded-t-2xl px-4 pb-6 pt-4 outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
         <h2 className="display text-3xl">{it ? "Line badlo" : "Nayi line"}</h2>
         <label className="mt-2 block text-sm font-semibold">Naam
           <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className="tap mono mt-1 w-full border-b-2 border-[#1B1A17] bg-transparent outline-none" />
@@ -757,7 +862,7 @@ function HostItemSheet({ room, itemId, onClose }: { room: RoomApi; itemId: strin
                 const on = claimed.has(mm.id);
                 return (
                   <button key={mm.id} type="button" aria-pressed={on} onClick={() => room.send(on ? { type: "unclaim", itemId: it.id, memberId: mm.id } : { type: "claim", itemId: it.id, memberId: mm.id })} className={`tap press flex items-center gap-1 rounded-full border-2 px-3 ${on ? "border-[#1B1A17] bg-[#fff3c4]" : "border-[#1B1A1740]"}`}>
-                    <Pattern seat={mm.seat} /> <span className="hand text-lg" style={{ color: ink(mm.seat).text }}>{mm.name}</span>
+                    <Pattern seat={mm.seat} /> <span className="hand text-lg" style={{ color: ink(mm.seat).text }}>{seatName(v, mm)}</span>
                   </button>
                 );
               })}
@@ -766,10 +871,11 @@ function HostItemSheet({ room, itemId, onClose }: { room: RoomApi; itemId: strin
         )}
         {err && <p role="alert" className="mt-2 font-semibold text-[var(--stamp-red-deep)]">{err}</p>}
         <div className="mt-4 flex gap-2">
-          {it && <button type="button" onClick={() => { if (confirm(`${it.name} bill se hatayein?`)) { room.send({ type: "delete_item", itemId: it.id }); onClose(); } }} className="tap press rounded-md border-2 border-[var(--stamp-red-deep)] px-3 font-semibold text-[var(--stamp-red-deep)]">Hatao</button>}
+          {it && <button type="button" onClick={() => setSure(true)} className="tap press rounded-md border-2 border-[var(--stamp-red-deep)] px-3 font-semibold text-[var(--stamp-red-deep)]">Hatao</button>}
           <button type="button" onClick={save} className="tap press flex-1 rounded-md bg-[var(--chutney-deep)] text-lg font-semibold text-white">Ho gaya</button>
         </div>
       </m.div>
+      <AnimatePresence>{sure && it && <ConfirmSheet title={`${it.name} bill se hatayein?`} yes="Haan, hatao" onYes={() => { room.send({ type: "delete_item", itemId: it.id }); onClose(); }} onClose={() => setSure(false)} />}</AnimatePresence>
     </m.div>
   );
 }
@@ -780,6 +886,8 @@ function HostChargeSheet({ room, chargeId, onClose }: { room: RoomApi; chargeId:
   const c = v.charges.find((x) => x.id === chargeId);
   const [val, setVal] = useState(c ? (Math.abs(c.value) / 100).toFixed(2) : "");
   const [err, setErr] = useState("");
+  const [sure, setSure] = useState(false);
+  const ref = useSheet<HTMLDivElement>(onClose);
   if (!c) return null;
   const send = (patch: Partial<Charge>) => room.send({ type: "set_charge", charge: { ...c, ...patch } });
   const save = () => {
@@ -791,7 +899,7 @@ function HostChargeSheet({ room, chargeId, onClose }: { room: RoomApi; chargeId:
   };
   return (
     <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <m.div role="dialog" aria-modal="true" aria-label={`${c.label} badlo`} className="kot mx-auto w-full max-w-xl rounded-t-2xl px-4 pb-6 pt-4" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+      <m.div ref={ref} role="dialog" aria-modal="true" aria-label={`${c.label} badlo`} tabIndex={-1} className="kot mx-auto w-full max-w-xl rounded-t-2xl px-4 pb-6 pt-4 outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
         <div className="flex items-center gap-3">
           <Jar label={c.label.slice(0, 10)} amount={`₹${amountParam(v.bill.chargeAmounts[c.id] ?? 0)}`} color={c.kind === "discount" ? "#D62828" : c.kind === "service" ? "#2E9E5B" : c.kind === "vat" ? "#E8578B" : "#F4B400"} closed={c.removed} outline={c.included} flipped={c.kind === "discount"} />
           <div className="min-w-0">
@@ -811,10 +919,11 @@ function HostChargeSheet({ room, chargeId, onClose }: { room: RoomApi; chargeId:
         </div>
         {err && <p role="alert" className="mt-2 font-semibold text-[var(--stamp-red-deep)]">{err}</p>}
         <div className="mt-4 flex gap-2">
-          <button type="button" onClick={() => { if (confirm(`${c.label} bill se hatayein?`)) { room.send({ type: "remove_charge", chargeId: c.id }); onClose(); } }} className="tap press rounded-md border-2 border-[var(--stamp-red-deep)] px-3 font-semibold text-[var(--stamp-red-deep)]">Hatao</button>
+          <button type="button" onClick={() => setSure(true)} className="tap press rounded-md border-2 border-[var(--stamp-red-deep)] px-3 font-semibold text-[var(--stamp-red-deep)]">Hatao</button>
           <button type="button" onClick={save} className="tap press flex-1 rounded-md bg-[var(--chutney-deep)] text-lg font-semibold text-white">Ho gaya</button>
         </div>
       </m.div>
+      <AnimatePresence>{sure && <ConfirmSheet title={`${c.label || c.kind.toUpperCase()} bill se hatayein?`} yes="Haan, hatao" onYes={() => { room.send({ type: "remove_charge", chargeId: c.id }); onClose(); }} onClose={() => setSure(false)} />}</AnimatePresence>
     </m.div>
   );
 }

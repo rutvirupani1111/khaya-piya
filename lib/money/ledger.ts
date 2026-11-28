@@ -13,13 +13,19 @@ export interface LedgerEntry {
   createdAt: string;
   roomCode: string | null;
   dishes: string | null;
+  /** struck out: kept on the page with who did it, left out of every balance until it is restored */
+  deletedAt?: string | null;
+  deletedBy?: string | null;
+  /** may this viewer bring it back (they wrote it, struck it, or own the group) / erase it for good (wrote it or own the group) */
+  canRestore?: boolean;
+  canPurge?: boolean;
 }
 export interface Person { id: string; name: string; seat: number; vpa: string | null; userId: string | null }
 
 /** net > 0: the group owes this person. net < 0: this person owes the group. */
 export function netBalances(people: Pick<Person, "id">[], entries: LedgerEntry[]): Record<string, number> {
   const net: Record<string, number> = Object.fromEntries(people.map((p) => [p.id, 0]));
-  for (const e of entries) applyEntry(net, e, 1);
+  for (const e of entries) if (!e.deletedAt) applyEntry(net, e, 1);
   return net;
 }
 

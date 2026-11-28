@@ -1,18 +1,36 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { Room } from "@/components/Room";
 import { Money } from "@/components/art";
 import { loadRoom, resolveActor, toSnapshot } from "@/lib/server/room";
 import { DEV_COOKIE, hostCookie } from "@/lib/server/security";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: "no-referrer", title: "KhayaPiya bill" };
+
+/** One read of the room per request, shared by the link preview text and the page. */
+const roomFor = cache((code: string) => (/^[0-9A-HJKMNP-TV-Z]{7}$/.test(code) ? loadRoom(null, code) : Promise.resolve(null)));
+
+export async function generateMetadata({ params }: { params: Promise<{ code: string }> }): Promise<Metadata> {
+  const room = await roomFor((await params).code.toUpperCase()).catch(() => null);
+  const s = room && room.snapshot.status !== "closed" ? room.snapshot : null;
+  const host = s ? s.payeeName?.trim() || s.members.find((m) => m.id === s.hostMemberId)?.name || "Host" : "";
+  // what WhatsApp prints under the preview card: who paid, and what to do, in the words the table uses
+  const description = s ? `${s.restaurant || "Bill"}: ${host} ne bill bhara. Apna hissa dekh aur UPI se bhej.` : "KhayaPiya: bill baanto, apna hissa dekho, UPI se bhejo.";
+  return {
+    robots: { index: false, follow: false },
+    referrer: "no-referrer",
+    title: s ? `${s.restaurant || "Bill"} · KhayaPiya` : "KhayaPiya bill",
+    description,
+    openGraph: { title: s ? `${s.restaurant || "Bill"} ka hisaab` : "KhayaPiya", description },
+  };
+}
 
 export default async function Page({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ as?: string }> }) {
   const code = (await params).code.toUpperCase();
   if (!/^[0-9A-HJKMNP-TV-Z]{7}$/.test(code)) notFound();
-  const room = await loadRoom(null, code);
+  const room = await roomFor(code);
   if (!room) notFound();
   const c = await cookies();
   // "Dost ke phone jaisa dekho": the host previews the folder exactly as a friend who has not joined sees it

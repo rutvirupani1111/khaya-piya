@@ -24,3 +24,6 @@ export async function api<T = unknown>(path: string, method: "GET" | "POST" | "P
 }
 
 export const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+/** "29 Nov, 9:41 pm" in India time: when someone changed something others rely on. */
+export const fmtWhen = (iso: string) =>
+  new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });

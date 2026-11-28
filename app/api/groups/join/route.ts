@@ -10,7 +10,8 @@ const Body = z.object({ code: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{10}$/), pers
 export async function POST(req: NextRequest) {
   const u = await needUser(req, true);
   if (u instanceof Response) return u;
-  if (await limited(`group:join:${u.id}`, 30, 3600)) return tooMany();
+  const wait = await limited(`group:join:${u.id}`, 30, 3600);
+  if (wait) return tooMany(wait);
   const b = await body(req, (v) => Body.parse(v));
   if (b instanceof Response) return b;
   const id = await joinByInvite(u.id, b.code, b.personId ?? null);

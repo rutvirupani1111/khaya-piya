@@ -88,13 +88,21 @@ export function Bell({ className }: { className?: string }) {
   );
 }
 
-export function Jar({ label, amount, color, tipped, closed, outline, flipped }: { label: string; amount: string; color: string; tipped?: boolean; closed?: boolean; outline?: boolean; flipped?: boolean }) {
+export function Jar({ label, amount, color, tipped, closed, outline, flipped, fill }: { label: string; amount: string; color: string; tipped?: boolean; closed?: boolean; outline?: boolean; flipped?: boolean; fill?: number }) {
   const style: CSSProperties = { transform: `${flipped ? "rotate(180deg) " : ""}${tipped ? "rotate(35deg)" : ""}`, transition: "transform 380ms cubic-bezier(.3,1.4,.5,1)", transformOrigin: "50% 80%" };
+  // fill 0..1 is how full the jar is (the galla); left out, a charge jar sits a little over half full
+  const level = fill == null ? null : Math.max(0, Math.min(1, fill));
+  const top = level == null ? 54 : Math.round(102 - level * 78);
+  // the clip only depends on the level, so jars at the same level can share one id safely
+  const clip = `kp-jar-${top}`;
   return (
     <svg viewBox="0 0 80 110" width="78" height="108" style={style} aria-hidden="true">
+      <defs>
+        <clipPath id={clip}><rect x="0" y={top} width="80" height={110 - top} /></clipPath>
+      </defs>
       <rect x="18" y={closed ? 6 : 2} width="44" height="12" rx="3" fill={closed ? "#c9a24a" : "#8a5a34"} stroke="#1B1A17" strokeWidth="1.5" />
       <path d="M14 20h52v74q0 10-10 10H24q-10 0-10-10z" fill={outline ? "none" : "rgba(255,255,255,.35)"} stroke="#1B1A17" strokeWidth="1.5" strokeDasharray={outline ? "4 3" : undefined} />
-      {!outline && <path d="M16 54h48v40q0 8-8 8H24q-8 0-8-8z" fill={color} opacity=".9" />}
+      {!outline && (level == null || level > 0) && <path d="M16 22h48v72q0 8-8 8H24q-8 0-8-8z" fill={color} opacity=".9" clipPath={`url(#${clip})`} />}
       <path d="M22 28v60" stroke="#fff" strokeOpacity=".6" strokeWidth="3" strokeLinecap="round" />
       <path d="M30 18l-8 14M50 18l8 14" stroke="#a37b45" strokeWidth="1.5" />
       <g transform={flipped ? "rotate(180 40 46)" : undefined}>

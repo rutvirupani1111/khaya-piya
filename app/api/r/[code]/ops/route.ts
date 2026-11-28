@@ -20,7 +20,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ code: stri
     return fail("bad_ops");
   }
   const dev = deviceToken(req);
-  if (await limited(`ops:${code}:${sha256(dev.tok).toString("hex")}`, 120, 60)) return tooMany();
+  const wait = await limited(`ops:${code}:${sha256(dev.tok).toString("hex")}`, 120, 60);
+  if (wait) return tooMany(wait);
   const r = await runOps(code, body.ops as unknown as Op[], req.cookies.get(hostCookie(code))?.value, dev.tok);
   if (!r) return fail("Ye room nahi mila.", 404);
   return NextResponse.json({ version: r.version, snapshot: toSnapshot(r.room, r.actor), rejected: r.rejected }, { headers: { "Cache-Control": "no-store" } });

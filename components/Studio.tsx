@@ -5,12 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { computeBill, toPaise, type Charge, type ChargeKind, type Item } from "@/lib/money";
-import { cropLine, readPhoto, type OcrLine } from "@/lib/ocr";
+import type { OcrLine } from "@/lib/ocr";
 import { parseBill, parseQuick } from "@/lib/parse";
 import { DEMO_TEXT, demoDraft, kvGet, kvSet, loadDraft, newDraft, saveDraft, uid, type Draft, type DraftMember } from "@/lib/draft";
 import { Bell, Coin, Jar, Katori, Money, Odometer, Pattern, Printer, Scale, Stamp, Thali, ink } from "./art";
 import { Tiffin, tiffinInk } from "./khata/art";
-import { LangSwitch, usePrefs } from "./Prefs";
+import { SettingsMenu, usePrefs } from "./Prefs";
+import { useSheet } from "./useSheet";
 
 const snap = { type: "spring", stiffness: 520, damping: 34 } as const;
 const settle = { type: "spring", stiffness: 420, damping: 32 } as const;
@@ -24,18 +25,23 @@ function idFromPath(fallback: string | null) {
 }
 
 function useDraft(localId: string | null, demo: boolean) {
-  const [d, setD] = useState<Draft | null>(null);
+  // the Counter and the demo start from a fresh draft on the very first render, so the server paints the whole
+  // scene (header, printer, empty strip, bottom bar) instead of a placeholder; a saved bill is read in the effect
+  const [d, setD] = useState<Draft | null>(() => (localId ? null : demo ? demoDraft() : newDraft()));
   const hist = useRef<Draft[]>([]);
   const fut = useRef<Draft[]>([]);
   useEffect(() => {
+    const id = idFromPath(localId);
+    if (!id) return;
+    let live = true;
     (async () => {
-      const id = idFromPath(localId);
-      if (id) {
-        const x = await loadDraft(id).catch(() => undefined);
-        setD(x ?? { ...newDraft(), id });
-      } else setD(demo ? demoDraft() : newDraft());
+      const x = await loadDraft(id).catch(() => undefined);
+      if (live) setD(x ?? { ...newDraft(), id });
     })();
-  }, [localId, demo]);
+    return () => {
+      live = false;
+    };
+  }, [localId]);
   const update = useCallback((fn: (d: Draft) => Draft) => {
     setD((prev) => {
       if (!prev) return prev;
@@ -335,6 +341,8 @@ export function Counter({ demo = false, localId = null }: { demo?: boolean; loca
     let printed = 0;
     const lang = again ?? (hindi ? "eng+hin" : "eng");
     try {
+      // the OCR code is fetched only now, when a photo is actually picked
+      const { readPhoto, cropLine } = await import("@/lib/ocr");
       const photo = await readPhoto(file, lang, {
         onWarm: (p) => setProgress(p),
         onBand: (lines: OcrLine[], done, of) => {
@@ -469,14 +477,15 @@ export function Counter({ demo = false, localId = null }: { demo?: boolean; loca
   };
 
   return (
-    <main className="mx-auto min-h-dvh max-w-xl px-4 pb-40 pt-4">
+    <main className="mx-auto min-h-dvh max-w-xl px-4 pb-40 pt-4 lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,34rem)_minmax(0,1fr)] lg:items-start lg:gap-x-10 lg:pb-16">
+      <div className="min-w-0 lg:col-start-1">
       <header className="chalk relative rounded-xl px-4 pb-4 pt-3 shadow-[inset_0_0_0_6px_#5b3b22]">
         <div className="flex items-start justify-between gap-2">
           <h1 className="display text-4xl text-[#F4B400]">KhayaPiya</h1>
           <div className="flex items-start gap-1">
             <Link href="/khata" className="tap press -mt-1 flex flex-col items-center" aria-label="Khata: chalta hisaab">
               <KhataBook />
-              <span className="hand -mt-0.5 text-xs leading-none">Khata</span>
+              <span className="hand -mt-0.5 text-xs leading-none">{t("nav.khata")}</span>
             </Link>
             <Bell className="h-9 w-10" />
           </div>
@@ -503,14 +512,17 @@ export function Counter({ demo = false, localId = null }: { demo?: boolean; loca
             {t("counter.type")}
           </button>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-[#f1ecdf]">
-          <LangSwitch />
-          <label className="tap hand inline-flex cursor-pointer items-center gap-2 text-lg">
+        {/* language, calm and the tubelight live in one small menu; only the scan option stays out here */}
+        <div className="mt-2 flex items-center justify-between gap-2 text-[#f1ecdf]">
+          <label className="tap hand inline-flex cursor-pointer items-center gap-2 text-base">
             <input type="checkbox" checked={hindi} onChange={(e) => setHindi(e.target.checked)} className="size-5 accent-[#F4B400]" />
             {t("counter.hindi")}
           </label>
+          <SettingsMenu />
         </div>
       </header>
+
+      <HowSteps demo={demo} className="lg:hidden" />
 
       <section className={`teak relative mt-4 rounded-xl px-4 pt-6 shadow-lg transition-[padding] ${scrap ? "pb-16" : "pb-5"}`}>
         <div className="relative mx-auto w-full max-w-[300px]">
@@ -632,6 +644,16 @@ export function Counter({ demo = false, localId = null }: { demo?: boolean; loca
         </AnimatePresence>
       </section>
 
+      <div className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-xl gap-2 px-4 pb-4 pt-2 lg:sticky lg:mt-4 lg:px-0" style={{ background: "linear-gradient(transparent, var(--bg) 35%)" }}>
+        <UndoToken undo={undo} redo={redo} label={t("undo")} />
+        <button type="button" disabled={!d.items.length || busy} onClick={goTable} className="tap press flex-1 rounded-md bg-[var(--stamp-red-deep)] px-4 text-lg font-semibold text-[#F6EED9] disabled:opacity-40">
+          {t("counter.toTable")}
+        </button>
+      </div>
+      </div>
+
+      <aside className="min-w-0 lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1">
+      <HowSteps demo={demo} big className="hidden lg:block" />
       <section className="mt-4">
         <label htmlFor="qt" className="hand text-xl">{t("counter.type")}</label>
         <textarea
@@ -661,10 +683,6 @@ export function Counter({ demo = false, localId = null }: { demo?: boolean; loca
         {err && <p role="alert" className="mt-2 font-semibold text-[var(--stamp-red)]">{err}</p>}
         {!demo && (
           <div className="mt-4 flex flex-wrap items-start gap-3">
-            <a href="/demo" className="tap press inline-flex items-center gap-2 rounded-md border border-current px-3 py-2 text-sm">
-              <svg width="18" height="22" viewBox="0 0 18 22" aria-hidden="true"><path d="M9 1v20M4 6h10v5H4z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
-              {t("counter.demo")}
-            </a>
             <AnimatePresence>
               {install && (
                 <m.div key="install" role="note" initial={{ y: -30, rotate: -10, opacity: 0 }} animate={{ y: 0, rotate: -3, opacity: 1 }} exit={{ y: 20, opacity: 0 }} transition={snap} className="kot relative rounded-sm px-3 pb-2 pt-3 text-[#1B1A17] shadow-lg">
@@ -681,13 +699,7 @@ export function Counter({ demo = false, localId = null }: { demo?: boolean; loca
           </div>
         )}
       </section>
-
-      <div className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-xl gap-2 px-4 pb-4 pt-2" style={{ background: "linear-gradient(transparent, var(--bg) 35%)" }}>
-        <UndoToken undo={undo} redo={redo} label={t("undo")} />
-        <button type="button" disabled={!d.items.length || busy} onClick={goTable} className="tap press flex-1 rounded-md bg-[var(--stamp-red-deep)] px-4 text-lg font-semibold text-[#F6EED9] disabled:opacity-40">
-          {t("counter.toTable")}
-        </button>
-      </div>
+      </aside>
 
       <AnimatePresence>
         {editing && (
@@ -717,6 +729,7 @@ function LinePad({ d, id, crop, onClose, onDone, update }: { d: Draft; id: strin
   const [name, setName] = useState(it?.name ?? "");
   const [qty, setQty] = useState(it?.qty ?? 1);
   const nameRef = useRef<HTMLInputElement>(null);
+  const ref = useSheet<HTMLDivElement>(onClose);
   if (!it) return null;
   const commit = () => {
     const p = toPaise(val);
@@ -727,7 +740,7 @@ function LinePad({ d, id, crop, onClose, onDone, update }: { d: Draft; id: strin
   const key = (k: string) => setVal((v) => (k === "back" ? v.slice(0, -1) : k === "." && v.includes(".") ? v : (v + k).slice(0, 10)));
   return (
     <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <m.div role="dialog" aria-modal="true" aria-label="Line edit" className="teak mx-auto w-full max-w-xl rounded-t-2xl p-4" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e: React.MouseEvent) => e.stopPropagation()} style={{ perspective: 900 }}>
+      <m.div ref={ref} role="dialog" aria-modal="true" aria-label="Line edit" tabIndex={-1} className="teak mx-auto w-full max-w-xl rounded-t-2xl p-4 outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e: React.MouseEvent) => e.stopPropagation()} style={{ perspective: 900 }}>
         <m.div className="kot mono rounded p-3 text-sm" initial={{ rotateX: 180 }} animate={{ rotateX: 0 }} transition={snap} style={{ transformOrigin: "50% 100%" }}>
           {crop && (
             <figure className="-mx-1 mb-2">
@@ -759,6 +772,57 @@ function LinePad({ d, id, crop, onClose, onDone, update }: { d: Draft; id: strin
         </div>
       </m.div>
     </m.div>
+  );
+}
+
+/**
+ * What this is, in three steps, for someone who has never seen it: a strip under the board on a phone, a full
+ * chit beside the printer on a wide screen. The demo bill sits right there.
+ */
+function HowSteps({ demo, big = false, className = "" }: { demo: boolean; big?: boolean; className?: string }) {
+  const { t } = usePrefs();
+  const steps = [
+    { k: "how.1", sub: "how.1b", icon: <PhotoChit size={big ? 40 : 30} /> },
+    { k: "how.2", sub: "how.2b", icon: <Thali seat={3} name="T" size={big ? 42 : 30} /> },
+    { k: "how.3", sub: "how.3b", icon: <Coin size={big ? 34 : 24} /> },
+  ] as const;
+  return (
+    <section aria-label={t("how.title")} className={`kot relative mt-3 rounded-sm px-3 pb-2 pt-2 shadow-md ${big ? "rotate-[0.6deg] px-6 pb-5 pt-5" : "-rotate-[0.4deg]"} ${className}`}>
+      {big && <h2 className="display text-4xl">{t("how.title")}</h2>}
+      <ol className={big ? "mt-3 space-y-4" : "grid grid-cols-3 gap-2"}>
+        {steps.map((st, i) => (
+          <li key={st.k} className={big ? "flex items-start gap-4" : "flex flex-col items-center text-center"}>
+            <span className="relative grid shrink-0 place-items-center">
+              {st.icon}
+              <span className="absolute -left-2 -top-1 grid size-5 place-items-center rounded-full bg-[#A61E1E] text-xs font-bold text-[#F6EED9]">{i + 1}</span>
+            </span>
+            <span className={big ? "pt-1" : "mt-1"}>
+              <span className={`block font-semibold leading-tight ${big ? "hand text-2xl" : "text-[13px]"}`}>{t(st.k)}</span>
+              {big && <span className="mt-0.5 block text-base leading-snug opacity-85">{t(st.sub)}</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {!demo && (
+        <a href="/demo" className={`tap press mt-2 flex items-center justify-center gap-2 rounded-md border-2 border-dashed border-[#1B1A17] font-semibold ${big ? "mt-5 text-lg" : "text-sm"}`}>
+          <svg width="16" height="20" viewBox="0 0 18 22" aria-hidden="true"><path d="M3 1h12v20l-2-1.5-2 1.5-2-1.5L7 21l-2-1.5L3 21z M6 6h6M6 10h6M6 14h4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" /></svg>
+          {t("counter.demo")}
+        </a>
+      )}
+    </section>
+  );
+}
+
+/** A bill chit with a camera lens on it: step one. */
+function PhotoChit({ size = 30 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M7 3h15v26l-2.5-1.8L17 29l-2.5-1.8L12 29l-2.5-1.8L7 29z" fill="#fffaf0" stroke="#1B1A17" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M10 8h9M10 12h9M10 16h5" stroke="#1B1A1766" strokeWidth="1.5" strokeLinecap="round" />
+      <rect x="15" y="15" width="15" height="11" rx="2.5" fill="#1B1A17" />
+      <circle cx="22.5" cy="20.5" r="3.4" fill="#F4B400" stroke="#F6EED9" strokeWidth="1.2" />
+      <rect x="17" y="13.2" width="4" height="2.4" rx="1" fill="#1B1A17" />
+    </svg>
   );
 }
 
@@ -799,6 +863,11 @@ export function Table({ localId }: { localId: string }) {
   const [nag, setNag] = useState(false);
   const [tiffins, setTiffins] = useState<TiffinRef[] | null>(null);
   const [tiffinSheet, setTiffinSheet] = useState(false);
+  // the first thali is the host's; the draft calls it "Main" until we know a real name
+  const [meName, setMeName] = useState<string | null | undefined>(undefined);
+  const [askHost, setAskHost] = useState(false);
+  const [hostName, setHostName] = useState("");
+  const named = useRef(false);
   // drag a katori onto a thali: the plate under (or within 64 px of) the finger grows to say it will take it
   const [dragging, setDragging] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
@@ -808,10 +877,11 @@ export function Table({ localId }: { localId: string }) {
   useEffect(() => {
     fetch("/api/me", { cache: "no-store" })
       .then((r) => r.json())
-      .then((j: { user: unknown; groups?: TiffinRef[] }) => {
+      .then((j: { user: { name?: string } | null; groups?: TiffinRef[] }) => {
         if (j.user && j.groups?.length) setTiffins(j.groups);
+        setMeName(j.user?.name?.trim() || null);
       })
-      .catch(() => {});
+      .catch(() => setMeName(null));
     // Android Chrome's contact picker: names only, never numbers
     setCanContacts("contacts" in navigator && "ContactsManager" in window);
   }, []);
@@ -821,6 +891,18 @@ export function Table({ localId }: { localId: string }) {
     return () => clearTimeout(timer);
   }, [tie]);
   const bill = useMemo(() => (d ? computeBill({ members: d.members, items: d.items, charges: [], claims: d.claims, printedTotal: null }) : null), [d]);
+  // first visit to the table: seat 1 takes the account name or the name used on the last room; if neither is known, ask
+  useEffect(() => {
+    if (!d || d.demo || named.current || meName === undefined) return;
+    named.current = true;
+    if (!/^main$/i.test(d.members[0]?.name.trim() ?? "")) return;
+    (async () => {
+      const saved = await kvGet<{ payee?: string }>("host").catch(() => undefined);
+      const known = (meName || saved?.payee || "").trim().slice(0, 24);
+      if (known) update((x) => ({ ...x, members: x.members.map((mm, i) => (i === 0 ? { ...mm, name: known } : mm)) }));
+      else setAskHost(true);
+    })();
+  }, [d, meName, update]);
   // sent back from "Room kholo" with items nobody took: say so and go to the first one
   const nagged = useRef(false);
   useEffect(() => {
@@ -903,6 +985,13 @@ export function Table({ localId }: { localId: string }) {
           )}
         </div>
         <p className="text-sm font-semibold text-[#1B1A17]">{t("table.pick")}</p>
+        {askHost && /^main$/i.test(d.members[0]?.name.trim() ?? "") && (
+          <form onSubmit={(e) => { e.preventDefault(); const n = hostName.trim().slice(0, 24); if (!n) return; update((x) => ({ ...x, members: x.members.map((mm, i) => (i === 0 ? { ...mm, name: n } : mm)) })); setAskHost(false); }} className="kot mt-2 flex flex-wrap items-center gap-2 rounded-sm px-3 py-2 shadow-md">
+            <label htmlFor="kp-host" className="hand w-full text-lg leading-tight text-[#1B1A17]">{t("table.hostAsk")}</label>
+            <input id="kp-host" value={hostName} maxLength={24} onChange={(e) => setHostName(e.target.value)} autoComplete="name" className="tap hand min-w-0 flex-1 border-b-2 border-[#1B1A17] bg-transparent text-xl text-[#1B1A17] outline-none" />
+            <button type="submit" disabled={!hostName.trim()} className="tap press rounded-md bg-[#1B1A17] px-3 font-semibold text-[#F6EED9] disabled:opacity-40">{t("khata.save")}</button>
+          </form>
+        )}
         {d.groupId && (
           <p className="hand mt-1 inline-flex -rotate-1 items-center gap-2 rounded-sm bg-[#8e1c1c] pl-2 text-base text-[#F6EED9] shadow">
             {d.groupName} ke log
@@ -927,13 +1016,6 @@ export function Table({ localId }: { localId: string }) {
               </m.button>
             );
           })}
-          <div className="flex flex-col items-center justify-center gap-1">
-            <input aria-label={t("table.friendName")} value={friend} onChange={(e) => setFriend(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addFriend()} placeholder={t("table.friendName")} className="kot tap hand w-24 rounded px-2 text-center" />
-            <button type="button" onClick={addFriend} className="tap press rounded-full bg-[#1B1A17] px-3 font-semibold text-[#F6EED9]">{t("table.addFriend")}</button>
-            {canContacts && d.members.length < 20 && (
-              <button type="button" onClick={fromContacts} className="tap press hand text-base text-[#1B1A17] underline underline-offset-4">{t("table.contacts")}</button>
-            )}
-          </div>
           {tie && !calm && (() => {
             const pts = d.claims
               .filter((c) => c.itemId === tie.itemId)
@@ -948,6 +1030,15 @@ export function Table({ localId }: { localId: string }) {
             );
           })()}
         </div>
+        {d.members.length < 20 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input aria-label={t("table.friendName")} value={friend} maxLength={24} onChange={(e) => setFriend(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addFriend()} placeholder={t("table.friendName")} className="kot tap hand min-w-0 flex-1 rounded px-3 text-lg" />
+            <button type="button" onClick={addFriend} disabled={!friend.trim()} className="tap press shrink-0 rounded-full bg-[#1B1A17] px-4 font-semibold text-[#F6EED9] disabled:opacity-50">{t("table.addFriend")}</button>
+            {canContacts && (
+              <button type="button" onClick={fromContacts} className="tap press hand text-base text-[#1B1A17] underline underline-offset-4">{t("table.contacts")}</button>
+            )}
+          </div>
+        )}
         <p className="sr-only" aria-live="polite">{d.members.map((mm) => `${mm.name}: ₹${((bill.perMember[mm.id]?.items ?? 0) / 100).toFixed(2)}`).join(", ")}</p>
 
         {/* the bill strip holding katoris; the torn paper is its own layer so a dragged katori is never clipped */}
@@ -1067,10 +1158,11 @@ export function Table({ localId }: { localId: string }) {
 function EveryoneSheet({ d, unclaimed, onClose, onGive }: { d: Draft; unclaimed: string[]; onClose: () => void; onGive: (ids: string[]) => void }) {
   const { t } = usePrefs();
   const [on, setOn] = useState<string[]>([]);
+  const ref = useSheet<HTMLDivElement>(onClose);
   const items = unclaimed.map((id) => d.items.find((i) => i.id === id)).filter((i): i is Item => !!i);
   return (
     <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <m.div role="dialog" aria-modal="true" aria-label={t("table.whichAll")} className="kot mx-auto w-full max-w-xl rounded-t-2xl px-4 pb-6 pt-4" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+      <m.div ref={ref} role="dialog" aria-modal="true" aria-label={t("table.whichAll")} tabIndex={-1} className="kot mx-auto w-full max-w-xl rounded-t-2xl px-4 pb-6 pt-4 outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
         <h2 className="display text-3xl">{t("table.whichAll")}</h2>
         {items.length === 0 ? (
           <p className="hand mt-3 text-lg">{t("table.allNone")}</p>
@@ -1130,6 +1222,7 @@ function TiffinSheet({ tiffins, onClose, onPick }: { tiffins: TiffinRef[]; onClo
   const [loading, setLoading] = useState<string | null>(null);
   const [g, setG] = useState<GroupLite | null>(null);
   const [err, setErr] = useState("");
+  const ref = useSheet<HTMLDivElement>(onClose);
   const choose = async (id: string) => {
     setLoading(id);
     setErr("");
@@ -1147,7 +1240,7 @@ function TiffinSheet({ tiffins, onClose, onPick }: { tiffins: TiffinRef[]; onClo
   const lastNames = g && last ? g.people.filter((p) => p.id === g.me || last.shares.some((x) => x.personId === p.id)).map((p) => p.name) : [];
   return (
     <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <m.div role="dialog" aria-modal="true" aria-label={t("khata.fromTiffin")} className="teak mx-auto w-full max-w-xl rounded-t-2xl px-4 pb-6 pt-4 text-[#F6EED9]" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e) => e.stopPropagation()}>
+      <m.div ref={ref} role="dialog" aria-modal="true" aria-label={t("khata.fromTiffin")} tabIndex={-1} className="teak mx-auto w-full max-w-xl rounded-t-2xl px-4 pb-6 pt-4 text-[#F6EED9] outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e) => e.stopPropagation()}>
         <h2 className="display text-3xl">{g ? g.name : t("khata.fromTiffin")}</h2>
         {!g ? (
           <ul className="mt-3 flex gap-3 overflow-x-auto pb-2">
@@ -1192,6 +1285,7 @@ function Roti({ d, itemId, onClose, update }: { d: Draft; itemId: string; onClos
   const svgRef = useRef<SVGSVGElement>(null);
   const [live, setLive] = useState<number[] | null>(null);
   const drag = useRef<number | null>(null);
+  const ref = useSheet<HTMLDivElement>(onClose);
   const W = cl.reduce((a, c) => a + c.weight, 0);
   const n = cl.length;
   /** Cumulative edges in twelfths; the last edge is always 12 (the top of the roti). */
@@ -1232,7 +1326,7 @@ function Roti({ d, itemId, onClose, update }: { d: Draft; itemId: string; onClos
   const share = (f0: number, f1: number) => Math.round((it?.amount ?? 0) * (f1 - f0));
   return (
     <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <m.div role="dialog" aria-modal="true" aria-label="Roti: hisse badlo" className="kot mx-auto w-full max-w-xl rounded-t-2xl p-4" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+      <m.div ref={ref} role="dialog" aria-modal="true" aria-label="Roti: hisse badlo" tabIndex={-1} className="kot mx-auto w-full max-w-xl rounded-t-2xl p-4 outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
         <p className="mono text-center text-sm">{it?.name} · <Money p={it?.amount ?? 0} /></p>
         <svg
           ref={svgRef}
@@ -1323,6 +1417,8 @@ function Roti({ d, itemId, onClose, update }: { d: Draft; itemId: string; onClos
 }
 
 /* ----------------------------- SHELF ----------------------------- */
+/** A payee name in any script: letters, marks, spaces, dots, apostrophes and hyphens. */
+const PAYEE_OK = /^[\p{L}\p{M} .'\u2019-]{1,40}$/u;
 const KINDS: ChargeKind[] = ["cgst", "sgst", "igst", "vat", "service", "packing", "tip", "discount"];
 export function Shelf({ localId }: { localId: string }) {
   const { t, calm, lite } = usePrefs();
@@ -1336,6 +1432,7 @@ export function Shelf({ localId }: { localId: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [noteShown, setNoteShown] = useState(false);
+  const [gt, setGt] = useState("");
   useEffect(() => {
     kvGet<{ vpa: string; payee: string }>("host").then((h) => { if (h) { setVpa(h.vpa); setPayee(h.payee); } }).catch(() => {});
   }, []);
@@ -1347,15 +1444,18 @@ export function Shelf({ localId }: { localId: string }) {
   const setC = (id: string, patch: Partial<Charge>) => update((x) => ({ ...x, charges: x.charges.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
   const addJar = (kind: ChargeKind) => update((x) => ({ ...x, charges: [...x.charges, { id: uid(), kind, label: kind.toUpperCase(), mode: "percent", value: kind === "discount" ? 1000 : 500, scope: kind === "vat" ? x.items.filter((i) => i.kind === "drink").map((i) => i.id) : null, split: kind === "tip" ? "equal" : "proportional", included: false, removed: false }] }));
 
+  // names in any script are fine; numbers and symbols are not, and the field says so instead of eating keystrokes
+  const payeeBad = payee.trim() !== "" && !PAYEE_OK.test(payee.trim());
   const openRoom = async () => {
     setErr("");
     if (bill.unclaimed.length) return setErr(`${bill.unclaimed.length} ${t(bill.unclaimed.length === 1 ? "table.unclaimedOne" : "table.unclaimed")}`);
     if (!payee.trim()) return setErr("Apna naam likho, dost ke UPI app mein yahi dikhega.");
+    if (payeeBad) return setErr(t("room.payeeBad"));
     if (!d.demo && !/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$/.test(vpa)) return setErr("UPI ID sahi nahi lag raha. Jaise: naam@okicici");
     setBusy(true);
     try {
       await kvSet("host", { vpa, payee });
-      const r = await fetch("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ restaurant: d.restaurant, payeeName: payee || "Host", vpa, printedTotal: d.printedTotal, members: d.members, items: d.items, charges: d.charges, claims: d.claims, demo: d.demo, groupId: d.demo ? null : d.groupId ?? null }) });
+      const r = await fetch("/api/rooms", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ restaurant: d.restaurant, payeeName: payee.trim() || "Host", vpa, printedTotal: d.printedTotal, members: d.members.map((mm, i) => (i === 0 && /^main$/i.test(mm.name.trim()) ? { ...mm, name: payee.trim().slice(0, 24) } : mm)), items: d.items, charges: d.charges, claims: d.claims, demo: d.demo, groupId: d.demo ? null : d.groupId ?? null }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || "error");
       try { localStorage.setItem("kp_dev", j.devToken); } catch {}
@@ -1482,20 +1582,34 @@ export function Shelf({ localId }: { localId: string }) {
         </section>
 
         <section className="mt-4 grid grid-cols-[1fr_auto] items-center gap-3">
-          <div>
-            {diff === 0 && bill.unclaimed.length === 0 ? <Stamp text="₹0.00 baaki" color="var(--chutney-deep)" /> : <p className="font-semibold text-[var(--stamp-red)]"><Money p={Math.abs(diff)} /> {diff > 0 ? t("reconcile.short") : t("reconcile.over")}</p>}
-            {diff === 0 && <p className="mt-1 text-sm">{t("scale.balanced")}</p>}
-            <p className="mono mt-1 text-xs opacity-80">Bill <Money p={d.printedTotal ?? bill.computedTotal} /> · Shares <Money p={sumShares} /></p>
-          </div>
-          <Scale tilt={tilt} balanced={diff === 0} />
+          {d.printedTotal == null ? (
+            // without the printed Grand Total the scale would only weigh the bill against itself
+            <form onSubmit={(e) => { e.preventDefault(); const p = toPaise(gt); if (p != null && p > 0) update((x) => ({ ...x, printedTotal: p })); }} className="kot rounded-sm px-3 py-2 shadow-md">
+              <label htmlFor="kp-gt" className="hand block text-lg font-bold leading-tight">{t("shelf.askTotal")}</label>
+              <p className="text-xs leading-snug opacity-80">{t("shelf.askTotalWhy")}</p>
+              <span className="mt-1 flex items-center gap-2">
+                <span className="rupee text-xl">₹</span>
+                <input id="kp-gt" inputMode="decimal" value={gt} placeholder={(bill.computedTotal / 100).toFixed(2)} onChange={(e) => setGt(e.target.value.replace(/[^\d.]/g, "").slice(0, 10))} className="tap mono min-w-0 flex-1 border-b-2 border-[#1B1A17] bg-transparent text-lg outline-none" />
+                <button type="submit" disabled={!toPaise(gt)} className="tap press rounded-md bg-[#1B1A17] px-3 text-sm font-semibold text-[#F6EED9] disabled:opacity-40">{t("khata.save")}</button>
+              </span>
+            </form>
+          ) : (
+            <div>
+              {diff === 0 && bill.unclaimed.length === 0 ? <Stamp text="₹0.00 baaki" color="var(--chutney-deep)" /> : <p className="font-semibold text-[var(--stamp-red)]"><Money p={Math.abs(diff)} /> {diff > 0 ? t("reconcile.short") : t("reconcile.over")}</p>}
+              {diff === 0 && <p className="mt-1 text-sm">{t("scale.balanced")}</p>}
+              <p className="mono mt-1 text-xs opacity-80">Bill <Money p={d.printedTotal} /> · Shares <Money p={sumShares} /></p>
+            </div>
+          )}
+          <Scale tilt={d.printedTotal == null ? 0 : tilt} balanced={d.printedTotal != null && diff === 0} />
         </section>
 
         {/* room form */}
         <section className="leather stitch mt-5 rounded-xl p-4 text-[#F6EED9]">
           <h2 className="display text-2xl text-[var(--haldi)]">{t("room.open")}</h2>
           <label className="mt-2 block text-sm">{t("room.payee")}
-            <input value={payee} onChange={(e) => setPayee(e.target.value.replace(/[^A-Za-z .]/g, "").slice(0, 40))} className="tap mt-1 w-full rounded bg-[#F6EED9] px-2 text-[#1B1A17]" autoComplete="name" />
+            <input value={payee} maxLength={40} onChange={(e) => setPayee(e.target.value.slice(0, 40))} aria-invalid={payeeBad} aria-describedby="kp-payee-hint" className={`tap mt-1 w-full rounded bg-[#F6EED9] px-2 text-[#1B1A17] ${payeeBad ? "outline outline-2 outline-[#FF8F85]" : ""}`} autoComplete="name" />
           </label>
+          <p id="kp-payee-hint" className={`mt-1 text-xs leading-snug ${payeeBad ? "font-semibold text-[#FF8F85]" : "opacity-75"}`}>{payeeBad ? t("room.payeeBad") : t("room.payeeHint")}</p>
           {!d.demo && (
             <label className="mt-2 block text-sm">{t("room.vpa")}
               <input value={vpa} onChange={(e) => setVpa(e.target.value.trim())} placeholder="naam@okicici" className="tap mono mt-1 w-full rounded bg-[#F6EED9] px-2 text-[#1B1A17]" />

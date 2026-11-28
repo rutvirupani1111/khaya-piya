@@ -21,7 +21,8 @@ const Body = z.object({
 export async function POST(req: NextRequest) {
   const u = await needUser(req, true);
   if (u instanceof Response) return u;
-  if (await limited(`group:create:${u.id}`, 30, 86400)) return tooMany();
+  const wait = await limited(`group:create:${u.id}`, 30, 86400);
+  if (wait) return tooMany(wait);
   const b = await body(req, (v) => Body.parse(v));
   if (b instanceof Response) return b;
   if (b.people.some((p) => p.vpa && !VPA_RX.test(p.vpa))) return fail("Ek UPI ID sahi nahi lag raha.");

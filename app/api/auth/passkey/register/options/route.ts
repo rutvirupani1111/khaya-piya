@@ -11,7 +11,8 @@ const Body = z.object({ name: z.string().trim().min(1).max(40).optional() });
 /** New account (needs a name) or one more passkey for the signed-in user. */
 export async function POST(req: NextRequest) {
   if (badOrigin(req)) return fail("bad_origin", 403);
-  if (await limited(`auth:reg:ip:${ipHash(req).toString("hex")}`, 20, 3600)) return tooMany();
+  const wait = await limited(`auth:reg:ip:${ipHash(req).toString("hex")}`, 20, 3600);
+  if (wait) return tooMany(wait);
   let body: z.infer<typeof Body>;
   try {
     body = Body.parse(await readJson(req));

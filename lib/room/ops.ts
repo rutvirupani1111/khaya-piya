@@ -1,5 +1,5 @@
 // Room state and repeat-safe operations. Pure, shared by phone and server, so both produce the same snapshot.
-import { computeBill, type BillResult, type Charge, type Claim, type Item, type Member } from "../money";
+import { computeBill, type BillResult, type Charge, type ChargeKind, type Claim, type Item, type Member } from "../money";
 
 export type PayState = "unpaid" | "sent" | "received" | "cash";
 export type RoomStatus = "open" | "locked" | "final" | "closed";
@@ -43,6 +43,8 @@ export interface Snapshot extends RoomState {
 
 export type Op = { opId: string; type: string; [k: string]: unknown };
 export interface Actor { isHost: boolean; memberId: string | null }
+/** Who a snapshot was made for: the poll's version check carries it, so a 304 can never keep the wrong identity. */
+export const actorTag = (a: Actor) => `${a.isHost ? "h" : "g"}.${a.memberId ?? "anon"}`;
 
 export function billOf(s: Pick<RoomState, "members" | "items" | "charges" | "claims" | "printedTotal">): BillResult {
   return computeBill({ members: s.members, items: s.items, charges: s.charges, claims: s.claims, printedTotal: s.printedTotal });
@@ -55,6 +57,8 @@ export function maskVpa(v: string | null | undefined) {
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const CHARGE_KINDS: ChargeKind[] = ["cgst", "sgst", "utgst", "igst", "vat", "service", "packing", "delivery", "tip", "discount", "roundoff", "other"];
 const int = (v: unknown, lo: number, hi: number) => {
   const n = typeof v === "number" ? Math.trunc(v) : NaN;
   return Number.isFinite(n) && n >= lo && n <= hi ? n : null;
@@ -153,20 +157,34 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
     case "set_charge": {
       const e = hostOnly();
       if (e) return { ok: false, reason: e };
-      const c = op.charge as Charge | undefined;
-      if (!c || typeof c !== "object") return { ok: false, reason: "bad_charge" };
-      if (c.scope && c.scope.some((id) => !itemById(id))) return { ok: false, reason: "scope_not_in_room" };
-      const ex = s.charges.findIndex((x) => x.id === c.id);
+      // every field is checked here, so a malformed charge is a plain rejection and never reaches the database
+      const raw = op.charge;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, reason: "bad_charge" };
+      const c = raw as Record<string, unknown>;
+      const id = str(c.id);
+      const kind = c.kind as ChargeKind;
+      const mode = c.mode === "percent" || c.mode === "amount" ? c.mode : null;
+      if (!UUID.test(id) || !CHARGE_KINDS.includes(kind) || !mode) return { ok: false, reason: "bad_charge" };
+      let scope: string[] | null = null;
+      if (c.scope != null) {
+        if (!Array.isArray(c.scope) || c.scope.length > 80 || c.scope.some((x) => typeof x !== "string")) return { ok: false, reason: "bad_charge" };
+        scope = [...new Set(c.scope as string[])];
+        if (scope.some((x) => !itemById(x))) return { ok: false, reason: "scope_not_in_room" };
+      }
+      // percent is in basis points: 0 to 100.00 %
+      const value = mode === "percent" ? int(c.value, 0, 10_000) : int(c.value, -100_000_000, 100_000_000);
+      if (value == null) return { ok: false, reason: "bad_charge" };
+      const ex = s.charges.findIndex((x) => x.id === id);
       const clean: Charge = {
-        id: str(c.id),
-        kind: c.kind,
-        label: str(c.label).slice(0, 30),
-        mode: c.mode === "percent" ? "percent" : "amount",
-        value: int(c.value, -100_000_000, 100_000_000) ?? 0,
-        scope: c.scope ?? null,
+        id,
+        kind,
+        label: str(c.label).trim().slice(0, 30),
+        mode,
+        value,
+        scope,
         split: c.split === "equal" ? "equal" : "proportional",
-        included: !!c.included,
-        removed: !!c.removed,
+        included: c.included === true,
+        removed: c.removed === true,
       };
       if (ex >= 0) s.charges[ex] = clean;
       else if (s.charges.length < 12) s.charges.push(clean);

@@ -5,14 +5,14 @@ import type { RoomState } from "@/lib/room/ops";
 import { seatsToPeople } from "@/lib/db/tenant";
 import { userFromReq } from "@/lib/server/auth";
 import { deviceToken, setDeviceCookie, setHostCookie, syncTables } from "@/lib/server/room";
-import { badOrigin, fail, ipHash, limited, readJson, roomCode, sha256, token, tooMany, VPA_RX } from "@/lib/server/security";
+import { badOrigin, fail, ipHash, limited, PAYEE_RX, readJson, roomCode, sha256, token, tooMany, VPA_RX } from "@/lib/server/security";
 
 export const runtime = "nodejs";
 
 const uuid = z.string().uuid();
 const Body = z.object({
   restaurant: z.string().max(60).default(""),
-  payeeName: z.string().regex(/^[A-Za-z .]{1,40}$/),
+  payeeName: z.string().trim().min(1).max(40),
   vpa: z.string().max(320),
   printedTotal: z.number().int().min(0).max(100_000_000).nullable(),
   members: z.array(z.object({ id: uuid, seat: z.number().int().min(1).max(20), name: z.string().min(1).max(24), personId: uuid.nullable().optional() })).min(1).max(20),
@@ -32,7 +32,9 @@ const Body = z.object({
         removed: z.boolean(),
       }),
     )
-    .max(12),
+    .max(12)
+    // percent charges are basis points: 0 to 100.00 %
+    .refine((cs) => cs.every((c) => c.mode !== "percent" || (c.value >= 0 && c.value <= 10_000))),
   claims: z.array(z.object({ itemId: uuid, memberId: uuid, weight: z.number().int().min(1).max(12) })).max(1600),
   demo: z.boolean().optional(),
 });
@@ -46,6 +48,8 @@ export async function POST(req: NextRequest) {
     return fail("Bill ki details theek nahi hain.");
   }
   const demo = !!body.demo;
+  const payeeName = body.payeeName.normalize("NFC").replace(/\s+/g, " ").trim();
+  if (!PAYEE_RX.test(payeeName)) return fail("Naam mein sirf akshar, space, . ' aur - chalenge. Number ya @ jaise nishaan hata do.");
   const vpa = demo ? "demo@upi" : body.vpa.trim();
   if (!demo && !VPA_RX.test(vpa)) return fail("UPI ID sahi nahi lag raha. Jaise: naam@okicici");
   if (body.items.reduce((a, i) => a + i.amount, 0) > 100_000_000) return fail("Bill ₹10,00,000 se bada hai.");
@@ -54,19 +58,26 @@ export async function POST(req: NextRequest) {
   if (body.claims.some((c) => !ids.has(c.itemId) || !mids.has(c.memberId))) return fail("Claim galat item pe hai.");
   if (body.charges.some((c) => c.scope?.some((s) => !ids.has(s)))) return fail("Charge galat item pe hai.");
 
+  // the phone's own budget is checked first; the IP limit is loose because friends on one Jio or Airtel address share it
   const ip = ipHash(req).toString("hex");
   const dev = deviceToken(req);
   const devH = sha256(dev.tok).toString("hex");
-  if ((await limited(`room:create:ip:${ip}:h`, 10, 3600)) || (await limited(`room:create:ip:${ip}:d`, 40, 86400)) || (await limited(`room:create:dev:${devH}`, 20, 86400)))
-    return tooMany();
+  const wait =
+    (await limited(`room:create:dev:${devH}:h`, 10, 3600)) ||
+    (await limited(`room:create:dev:${devH}:d`, 30, 86400)) ||
+    (await limited(`room:create:ip:${ip}:h`, 30, 3600)) ||
+    (await limited(`room:create:ip:${ip}:d`, 120, 86400));
+  if (wait) return tooMany(wait);
 
   const user = await userFromReq(req);
   if (body.groupId && !user) return fail("Khate mein likhne ke liye pehle andar aao.", 401);
   const members = [...body.members].sort((a, b) => a.seat - b.seat).map((m, i) => ({ id: m.id, seat: i + 1, name: m.name, joined: i === 0, personId: null as string | null, wantPerson: m.personId ?? null }));
+  // the host's seat still carries the draft's placeholder "Main" (Hindi for "me"): friends would read it as themselves
+  if (/^main$/i.test(members[0].name.trim())) members[0].name = payeeName.slice(0, 24);
   const state: RoomState = {
     status: "open",
     restaurant: body.restaurant.trim(),
-    payeeName: body.payeeName.trim(),
+    payeeName,
     printedTotal: body.printedTotal,
     hostMemberId: members[0].id,
     isDemo: demo,

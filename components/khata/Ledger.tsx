@@ -1,16 +1,19 @@
 "use client";
 // One tiffin's khata: the red-cloth ledger. Balances in Kalam, red threads for settle-up, the bahi of entries.
-// Every write shows on the page first and syncs behind it; deletes wait 5 s for "Wapas lo" before they go.
+// Every write shows on the page first and syncs behind it. "Kaat do" strikes an entry out for everyone, with
+// who did it; it stops counting but stays on the page until someone allowed to brings it back or erases it.
 import { AnimatePresence, m } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GroupFull } from "@/lib/db/tenant";
-import { api, fmtDate } from "@/lib/client";
+import { api, fmtDate, fmtWhen } from "@/lib/client";
 import { amountParam, toPaise } from "@/lib/money";
+import { upiName } from "@/lib/upi";
 import { applyEntry, ledgerPlan, splitExpense, type LedgerEntry, type Person, type SplitMode } from "@/lib/money/ledger";
 import { Money, Pattern } from "../art";
 import { usePrefs } from "../Prefs";
+import { useSheet } from "../useSheet";
 import { Bookmark, Tiffin, tiffinInk } from "./art";
 import { KIND_LABEL } from "./Home";
 
@@ -22,7 +25,8 @@ const paperInk = (seat: number) => PAPER_INK[(seat - 1) % 6];
 const PLUS = "#1D6B3E";
 const MINUS = "#A61E1E";
 
-type Row = LedgerEntry & { state?: "pending" | "failed" | "struck" };
+type Row = LedgerEntry & { state?: "pending" | "failed" };
+type Change = { by: string; at: string } | undefined;
 type NewEntry = Pick<LedgerEntry, "kind" | "payerId" | "description" | "total" | "shares">;
 type Toast = { key: number; text: string; undo?: () => void; error?: boolean } | null;
 
@@ -37,14 +41,13 @@ export function Ledger({ initial }: { initial: GroupFull }) {
   const [threads, setThreads] = useState(false);
   const [turning, setTurning] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
-  const deletes = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const trigger = useRef<HTMLElement | null>(null);
   const gid = g.id;
 
   const person = (id: string) => g.people.find((p) => p.id === id);
   const nameOf = (id: string) => person(id)?.name ?? "?";
   const plan = useMemo(() => ledgerPlan(net), [net]);
-  const live = rows.filter((r) => r.state !== "struck" && r.state !== "failed");
+  const live = rows.filter((r) => !r.deletedAt && r.state !== "failed");
 
   // toasts fade on their own; an undo that is not used simply lets the action stand
   useEffect(() => {
@@ -64,23 +67,6 @@ export function Ledger({ initial }: { initial: GroupFull }) {
     prevPlan.current = plan.length;
   }, [plan.length, calm]);
 
-  // deletes still waiting for their undo window are sent when the page goes away
-  useEffect(() => {
-    const pending = deletes.current;
-    const flush = () => {
-      for (const [id, timer] of pending) {
-        clearTimeout(timer);
-        fetch(`/api/groups/${gid}/entries/${id}`, { method: "DELETE", keepalive: true }).catch(() => {});
-      }
-      pending.clear();
-    };
-    window.addEventListener("pagehide", flush);
-    return () => {
-      window.removeEventListener("pagehide", flush);
-      flush();
-    };
-  }, [gid]);
-
   const bump = (e: Pick<LedgerEntry, "payerId" | "total" | "shares">, sign: 1 | -1) =>
     setNet((n) => {
       const x = { ...n };
@@ -91,7 +77,7 @@ export function Ledger({ initial }: { initial: GroupFull }) {
   const post = async (row: Row): Promise<boolean> => {
     try {
       const r = await api<{ entry: LedgerEntry }>(`/api/groups/${gid}/entries`, "POST", { id: row.id, kind: row.kind, payerId: row.payerId, description: row.description, total: row.total, shares: row.shares });
-      setRows((rs) => rs.map((x): Row => (x.id === row.id ? (x.state === "struck" ? { ...r.entry, state: "struck" } : r.entry) : x)));
+      setRows((rs) => rs.map((x): Row => (x.id === row.id ? (x.deletedAt ? { ...r.entry, deletedAt: x.deletedAt, deletedBy: x.deletedBy } : r.entry) : x)));
       return true;
     } catch (err) {
       setRows((rs) => rs.map((x): Row => (x.id === row.id ? { ...x, state: "failed" } : x)));
@@ -114,33 +100,47 @@ export function Ledger({ initial }: { initial: GroupFull }) {
     post(row);
   };
 
-  const sendDelete = async (row: Row) => {
-    deletes.current.delete(row.id);
+  const myName = (g.me && person(g.me)?.name) || "Tu";
+  /** Bring a struck entry back: it counts again at once, and the server is told behind it. */
+  const restore = async (row: Row) => {
+    setRows((rs) => rs.map((x): Row => (x.id === row.id ? { ...x, deletedAt: null, deletedBy: null } : x)));
+    bump(row, 1);
+    setToast(null);
     try {
-      await api(`/api/groups/${gid}/entries/${row.id}`, "DELETE");
-      setRows((rs) => rs.filter((x) => x.id !== row.id));
+      const r = await api<{ entry: LedgerEntry }>(`/api/groups/${gid}/entries/${row.id}`, "PATCH", { restore: true });
+      setRows((rs) => rs.map((x): Row => (x.id === row.id ? r.entry : x)));
     } catch (err) {
-      setRows((rs) => rs.map((x): Row => (x.id === row.id ? { ...x, state: undefined } : x)));
+      setRows((rs) => rs.map((x): Row => (x.id === row.id ? { ...x, deletedAt: row.deletedAt ?? new Date().toISOString(), deletedBy: row.deletedBy ?? myName } : x)));
+      bump(row, -1);
+      setToast({ key: Date.now(), text: (err as Error).message, error: true });
+    }
+  };
+  /** "Kaat do": crossed through for everyone with who did it, out of the balances, still on the page. */
+  const strike = async (row: Row) => {
+    if (row.state === "failed") return setRows((rs) => rs.filter((x) => x.id !== row.id));
+    const struck: Row = { ...row, deletedAt: new Date().toISOString(), deletedBy: myName, canRestore: true };
+    setRows((rs) => rs.map((x): Row => (x.id === row.id ? struck : x)));
+    bump(row, -1);
+    setOpen(null);
+    setToast({ key: Date.now(), text: `${titleOf(row, nameOf)}: ${t("khata.deleted").toLowerCase()}`, undo: () => restore(struck) });
+    try {
+      const r = await api<{ entry: LedgerEntry }>(`/api/groups/${gid}/entries/${row.id}`, "DELETE");
+      setRows((rs) => rs.map((x): Row => (x.id === row.id && x.deletedAt ? r.entry : x)));
+    } catch (err) {
+      setRows((rs) => rs.map((x): Row => (x.id === row.id ? { ...x, deletedAt: null, deletedBy: null } : x)));
       bump(row, 1);
       setToast({ key: Date.now(), text: (err as Error).message, error: true });
     }
   };
-  const unstrike = (row: Row) => {
-    const timer = deletes.current.get(row.id);
-    if (timer) clearTimeout(timer);
-    deletes.current.delete(row.id);
-    setRows((rs) => rs.map((x): Row => (x.id === row.id ? { ...x, state: undefined } : x)));
-    bump(row, 1);
-    setToast(null);
-  };
-  /** Strike an entry out. It stays on the page, crossed through, for 5 s; then the delete is sent. */
-  const strike = (row: Row) => {
-    if (row.state === "failed") return setRows((rs) => rs.filter((x) => x.id !== row.id));
-    setRows((rs) => rs.map((x): Row => (x.id === row.id ? { ...x, state: "struck" } : x)));
-    bump(row, -1);
-    setOpen(null);
-    deletes.current.set(row.id, setTimeout(() => sendDelete(row), 5000));
-    setToast({ key: Date.now(), text: `${titleOf(row, nameOf)}: ${t("khata.deleted").toLowerCase()}`, undo: () => unstrike(row) });
+  /** Erase for good: only for whoever wrote it, or the owner. A struck entry no longer counts, so no balance moves. */
+  const purge = async (row: Row) => {
+    try {
+      await api(`/api/groups/${gid}/entries/${row.id}?hard=1`, "DELETE");
+      setRows((rs) => rs.filter((x) => x.id !== row.id));
+      if (!row.deletedAt) bump(row, -1);
+    } catch (err) {
+      setToast({ key: Date.now(), text: (err as Error).message, error: true });
+    }
   };
 
   const settle = (tr: { from: string; to: string; amount: number }) => {
@@ -148,11 +148,17 @@ export function Ledger({ initial }: { initial: GroupFull }) {
     setToast({
       key: Date.now(),
       text: `${nameOf(tr.from)} ne ${nameOf(tr.to)} ko ₹${amountParam(tr.amount)} diye`,
+      // a settlement tapped by mistake was written by this phone, so it can simply be erased
       undo: async () => {
         setToast(null);
-        setRows((rs) => rs.map((x): Row => (x.id === row.id ? { ...x, state: "struck" } : x)));
+        if (!(await saved)) return;
+        setRows((rs) => rs.filter((x) => x.id !== row.id));
         bump(row, -1);
-        if (await saved) sendDelete(row);
+        api(`/api/groups/${gid}/entries/${row.id}?hard=1`, "DELETE").catch((err) => {
+          setRows((rs) => [row, ...rs]);
+          bump(row, 1);
+          setToast({ key: Date.now(), text: (err as Error).message, error: true });
+        });
       },
     });
   };
@@ -171,10 +177,13 @@ export function Ledger({ initial }: { initial: GroupFull }) {
 
   const savePerson = async (p: { id?: string; name: string; vpa: string | null }) => {
     const before = g.people;
+    const old = p.id ? person(p.id) : undefined;
     if (p.id) setG((x) => ({ ...x, people: x.people.map((y) => (y.id === p.id ? { ...y, name: p.name, vpa: p.vpa } : y)) }));
     try {
       const r = await api<{ people: Person[] }>(`/api/groups/${gid}/people`, "POST", { people: [p] });
-      setG((x) => ({ ...x, people: r.people }));
+      // the server wrote the change down; show it here too, the way everyone else will see it
+      const noted = !!old && (old.vpa ?? null) !== (p.vpa ?? null) && !(old.vpa == null && old.id === g.me);
+      setG((x) => ({ ...x, people: r.people, vpaChanges: noted && p.id ? { ...x.vpaChanges, [p.id]: { by: myName, at: new Date().toISOString() } } : x.vpaChanges }));
       return null;
     } catch (err) {
       setG((x) => ({ ...x, people: before }));
@@ -287,7 +296,7 @@ export function Ledger({ initial }: { initial: GroupFull }) {
               <m.ul key="threads" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="mt-1 pl-[54px] pr-2">
                 <AnimatePresence initial={true}>
                   {plan.map((tr, i) => (
-                    <Thread key={`${tr.from}>${tr.to}`} i={i} from={person(tr.from)} to={person(tr.to)} me={g.me} amount={tr.amount} groupName={g.name} onDone={() => settle(tr)} />
+                    <Thread key={`${tr.from}>${tr.to}`} i={i} from={person(tr.from)} to={person(tr.to)} me={g.me} amount={tr.amount} groupName={g.name} change={g.vpaChanges?.[tr.to]} onDone={() => settle(tr)} />
                   ))}
                 </AnimatePresence>
               </m.ul>
@@ -304,7 +313,7 @@ export function Ledger({ initial }: { initial: GroupFull }) {
             <ul>
               <AnimatePresence initial={false}>
                 {rows.map((r) => (
-                  <EntryRow key={r.id} r={r} nameOf={nameOf} seatOf={(id) => person(id)?.seat ?? 1} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} onStrike={() => strike(r)} onRetry={() => retry(r)} />
+                  <EntryRow key={r.id} r={r} nameOf={nameOf} seatOf={(id) => person(id)?.seat ?? 1} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} onStrike={() => strike(r)} onRestore={() => restore(r)} onPurge={() => purge(r)} onRetry={() => retry(r)} />
                 ))}
               </AnimatePresence>
             </ul>
@@ -313,7 +322,7 @@ export function Ledger({ initial }: { initial: GroupFull }) {
         <AnimatePresence>{turning && <PageTurn calm={calm} />}</AnimatePresence>
       </section>
 
-      <People people={people} me={g.me} onEdit={(p) => openSheet({ person: p })} onAdd={() => openSheet({ person: null })} canAdd={people.length < 20} t={t} />
+      <People people={people} me={g.me} changes={g.vpaChanges ?? {}} onEdit={(p) => openSheet({ person: p })} onAdd={() => openSheet({ person: null })} canAdd={people.length < 20} />
 
       {g.role === "owner" && g.inviteCode && <Invite gid={gid} code={g.inviteCode} name={g.name} onCode={(code) => setG((x) => ({ ...x, inviteCode: code }))} onError={(text) => setToast({ key: Date.now(), text, error: true })} />}
 
@@ -342,7 +351,7 @@ export function Ledger({ initial }: { initial: GroupFull }) {
 
       <AnimatePresence>
         {sheet === "expense" && <ExpenseSheet key="exp" people={people} me={g.me} onClose={closeSheet} onSave={(e) => { add(e); closeSheet(); }} />}
-        {sheet && sheet !== "expense" && <PersonSheet key="person" person={sheet.person} onClose={closeSheet} onSave={savePerson} />}
+        {sheet && sheet !== "expense" && <PersonSheet key="person" person={sheet.person} locked={!!sheet.person?.userId && sheet.person.id !== g.me} onClose={closeSheet} onSave={savePerson} />}
       </AnimatePresence>
     </main>
   );
@@ -422,11 +431,11 @@ function Title({ name, onSave }: { name: string; onSave: (n: string) => void }) 
 }
 
 /** A red thread pulled from the one who owes to the one who is owed. "Ho gaya" snaps it. */
-function Thread({ i, from, to, me, amount, groupName, onDone }: { i: number; from?: Person; to?: Person; me: string | null; amount: number; groupName: string; onDone: () => void }) {
+function Thread({ i, from, to, me, amount, groupName, change, onDone }: { i: number; from?: Person; to?: Person; me: string | null; amount: number; groupName: string; change: Change; onDone: () => void }) {
   const { t, lang } = usePrefs();
   const [copied, setCopied] = useState(false);
   if (!from || !to) return null;
-  const upi = to.vpa ? `upi://pay?pa=${encodeURIComponent(to.vpa)}&pn=${encodeURIComponent(to.name.replace(/[^A-Za-z .]/g, "").slice(0, 40) || "KhayaPiya")}&am=${amountParam(amount)}&cu=INR&tn=${encodeURIComponent(`KhayaPiya ${groupName}`.slice(0, 40))}` : null;
+  const upi = to.vpa ? `upi://pay?pa=${encodeURIComponent(to.vpa)}&pn=${encodeURIComponent(upiName(to.name))}&am=${amountParam(amount)}&cu=INR&tn=${encodeURIComponent(upiName(`KhayaPiya ${groupName}`))}` : null;
   const toMe = to.id === me;
   const fromMe = from.id === me;
   // who pays whom, in words, without guessing anyone's gender
@@ -457,7 +466,7 @@ function Thread({ i, from, to, me, amount, groupName, onDone }: { i: number; fro
     >
       <p className="pt-2 text-sm font-semibold leading-tight text-[#1B1A17]">{line}</p>
       <div className="relative flex items-center justify-between gap-1 pt-1">
-        <span className="hand z-10 min-w-0 max-w-[34%] truncate rounded-sm bg-[#f7f0dc] pr-1 text-lg font-bold" style={{ color: paperInk(from.seat) }}>{from.name}</span>
+        <span className="hand z-10 line-clamp-2 min-w-0 max-w-[36%] rounded-sm bg-[#f7f0dc] pr-1 text-lg font-bold leading-tight [overflow-wrap:anywhere]" style={{ color: paperInk(from.seat) }}>{from.name}</span>
         <svg className="pointer-events-none absolute inset-x-0 top-3 h-10 w-full" viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden="true">
           <m.g variants={{ gone: { ...half.gone, rotate: -16 } }} style={{ originX: 0, originY: 0.5 }}>
             <m.path d="M10 14 Q 80 34 150 22" fill="none" stroke="#C62020" strokeWidth="2.4" strokeLinecap="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.45, delay: 0.1 + i * 0.08, ease: "easeOut" }} />
@@ -471,7 +480,7 @@ function Thread({ i, from, to, me, amount, groupName, onDone }: { i: number; fro
         <m.span variants={{ gone: { scale: 0.6, opacity: 0, transition: { duration: 0.2 } } }} className="z-10 inline-flex min-h-11 items-center rounded-full border-2 border-[#C62020] bg-[#fffaf0] px-3 text-base font-bold text-[#1B1A17] shadow">
           <Money p={amount} />
         </m.span>
-        <span className="hand z-10 min-w-0 max-w-[34%] truncate rounded-sm bg-[#f7f0dc] pl-1 text-right text-lg font-bold" style={{ color: paperInk(to.seat) }}>{to.name}</span>
+        <span className="hand z-10 line-clamp-2 min-w-0 max-w-[36%] rounded-sm bg-[#f7f0dc] pl-1 text-right text-lg font-bold leading-tight [overflow-wrap:anywhere]" style={{ color: paperInk(to.seat) }}>{to.name}</span>
       </div>
       <div className="mt-1 flex gap-2 pb-2 text-sm font-semibold">
         {toMe ? (
@@ -488,14 +497,30 @@ function Thread({ i, from, to, me, amount, groupName, onDone }: { i: number; fro
           {t("khata.done")}
         </button>
       </div>
+      {/* the button never says where the money goes, so the page does: the real UPI ID, and who last changed it */}
+      {fromMe && upi && <p className="mono -mt-1 pb-1 text-[11px] text-[#1B1A17] [overflow-wrap:anywhere]">{t("khata.payTo")}: <b>{to.vpa}</b></p>}
+      {change && <VpaNote change={change} className="pb-2" />}
     </m.li>
   );
 }
 
-function EntryRow({ r, nameOf, seatOf, open, onToggle, onStrike, onRetry }: { r: Row; nameOf: (id: string) => string; seatOf: (id: string) => number; open: boolean; onToggle: () => void; onStrike: () => void; onRetry: () => void }) {
-  const struck = r.state === "struck";
-  const sub =
-    r.kind === "settlement" ? "hisaab barabar" : r.kind === "bill" ? `${nameOf(r.payerId)} ne bill bhara · ${r.shares.length} log${r.roomCode ? ` · room ${r.roomCode}` : ""}` : `${nameOf(r.payerId)} ne diye · ${r.shares.length} log`;
+/** "UPI ID badla: Priya ne, 29 Nov 9:41 pm" in red pencil, wherever that person's UPI ID is used. */
+function VpaNote({ change, className = "" }: { change: NonNullable<Change>; className?: string }) {
+  const { t } = usePrefs();
+  return (
+    <p className={`hand flex items-start gap-1 text-sm leading-tight text-[#A61E1E] ${className}`}>
+      <svg width="13" height="13" viewBox="0 0 14 14" className="mt-0.5 shrink-0" aria-hidden="true"><path d="M2 12l1-3.5L10 1.5l2.5 2.5L5.5 11zM8.5 3l2.5 2.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /></svg>
+      <span>{t("khata.vpaChanged")}: {change.by} ne, {fmtWhen(change.at)}</span>
+    </p>
+  );
+}
+
+function EntryRow({ r, nameOf, seatOf, open, onToggle, onStrike, onRestore, onPurge, onRetry }: { r: Row; nameOf: (id: string) => string; seatOf: (id: string) => number; open: boolean; onToggle: () => void; onStrike: () => void; onRestore: () => void; onPurge: () => void; onRetry: () => void }) {
+  const { t } = usePrefs();
+  const struck = !!r.deletedAt;
+  const sub = struck
+    ? `${t("khata.struckBy")}: ${r.deletedBy ?? "Kisi"} ne, ${fmtWhen(r.deletedAt!)}`
+    : r.kind === "settlement" ? "hisaab barabar" : r.kind === "bill" ? `${nameOf(r.payerId)} ne bill bhara · ${r.shares.length} log${r.roomCode ? ` · room ${r.roomCode}` : ""}` : `${nameOf(r.payerId)} ne diye · ${r.shares.length} log`;
   return (
     <m.li layout initial={{ opacity: 0, x: -14 }} animate={{ opacity: struck ? 0.55 : 1, x: 0 }} exit={{ opacity: 0, height: 0 }} transition={soft} className="overflow-hidden">
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-start gap-2 pr-3 text-left hover:bg-[#1B1A170a]">
@@ -505,16 +530,16 @@ function EntryRow({ r, nameOf, seatOf, open, onToggle, onStrike, onRetry }: { r:
             {r.kind === "bill" && <ReceiptGlyph />}
             {titleOf(r, nameOf)}
           </span>
-          <span className="-mt-2 block truncate pb-1 text-xs opacity-70">{sub}</span>
+          <span className={`-mt-2 block truncate pb-1 text-xs ${struck ? "font-semibold text-[#A61E1E]" : "opacity-70"}`}>{sub}</span>
           {struck && <m.span aria-hidden="true" className="absolute left-1 right-0 top-4 h-[2px] origin-left bg-[#A61E1E]" initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.28 }} />}
         </span>
         <span className="ledger-row shrink-0 text-right">
-          <Money p={r.total} className={`text-sm ${r.kind === "settlement" ? "text-[#1D6B3E]" : ""}`} />
+          <Money p={r.total} className={`text-sm ${struck ? "line-through opacity-60" : r.kind === "settlement" ? "text-[#1D6B3E]" : ""}`} />
           <span className="ml-1 inline-block size-2 rounded-full align-middle" title={r.state === "pending" ? "bhej raha hai" : r.state === "failed" ? "nahi gaya" : "saved"} style={{ background: r.state === "pending" ? "#999" : r.state === "failed" ? "#D62828" : "transparent" }} />
         </span>
       </button>
       <AnimatePresence initial={false}>
-        {open && !struck && (
+        {open && (
           <m.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2 }} className="overflow-hidden pl-[60px] pr-3">
             <ul className="text-sm">
               {r.shares.map((s) => (
@@ -525,9 +550,12 @@ function EntryRow({ r, nameOf, seatOf, open, onToggle, onStrike, onRetry }: { r:
               ))}
             </ul>
             {r.dishes && <p className="mt-1 text-xs opacity-70">{r.dishes}</p>}
-            <div className="mt-1 flex gap-2 pb-2">
+            <div className="mt-1 flex flex-wrap gap-2 pb-2">
               {r.state === "failed" && <button type="button" onClick={onRetry} className="tap press rounded-md bg-[#1B1A17] px-3 text-sm font-semibold text-[#F6EED9]">Phir bhejo</button>}
-              <button type="button" onClick={onStrike} className="tap press rounded-md border-2 border-[#A61E1E] px-3 text-sm font-semibold text-[#A61E1E]">Kaat do</button>
+              {!struck && r.state !== "pending" && <button type="button" onClick={onStrike} className="tap press rounded-md border-2 border-[#A61E1E] px-3 text-sm font-semibold text-[#A61E1E]">Kaat do</button>}
+              {struck && r.canRestore && <button type="button" onClick={onRestore} className="tap press rounded-md bg-[#1D6B3E] px-3 text-sm font-semibold text-[#F6EED9]">{t("khata.restore")}</button>}
+              {struck && r.canPurge && <button type="button" onClick={onPurge} className="tap press rounded-md border-2 border-dashed border-[#A61E1E] px-3 text-sm font-semibold text-[#A61E1E]">{t("khata.purge")}</button>}
+              {struck && !r.canRestore && <p className="text-xs leading-snug opacity-75">Wapas sirf likhne wala, kaatne wala ya group banane wala la sakta hai.</p>}
             </div>
           </m.div>
         )}
@@ -583,7 +611,8 @@ function PageTurn({ calm }: { calm: boolean }) {
   );
 }
 
-function People({ people, me, onEdit, onAdd, canAdd, t }: { people: Person[]; me: string | null; onEdit: (p: Person) => void; onAdd: () => void; canAdd: boolean; t: (k: "khata.people" | "khata.addPerson" | "khata.you") => string }) {
+function People({ people, me, changes, onEdit, onAdd, canAdd }: { people: Person[]; me: string | null; changes: Record<string, { by: string; at: string }>; onEdit: (p: Person) => void; onAdd: () => void; canAdd: boolean }) {
+  const { t } = usePrefs();
   return (
     <section className="kot mt-6 rounded-sm p-3 shadow-lg" style={{ transform: "rotate(-0.6deg)" }}>
       <h2 className="display text-2xl">{t("khata.people")}</h2>
@@ -594,10 +623,11 @@ function People({ people, me, onEdit, onAdd, canAdd, t }: { people: Person[]; me
               <Pattern seat={p.seat} size={20} />
               <span className="min-w-0 flex-1">
                 <span className="flex min-w-0 items-center gap-1">
-                  <span className="hand min-w-0 truncate text-lg font-bold leading-tight" style={{ color: paperInk(p.seat) }}>{p.name}</span>
+                  <span className="hand line-clamp-2 min-w-0 text-lg font-bold leading-tight [overflow-wrap:anywhere]" style={{ color: paperInk(p.seat) }}>{p.name}</span>
                   {p.id === me && <YouPill t={t} />}
                 </span>
-                <span className="mono block truncate text-[10px] opacity-70">{p.vpa ?? "UPI ID nahi"}{p.userId && p.id !== me ? " · khate mein" : ""}</span>
+                <span className="mono block text-[10px] opacity-70 [overflow-wrap:anywhere]">{p.vpa ?? "UPI ID nahi"}{p.userId && p.id !== me ? " · khate mein" : ""}</span>
+                {changes[p.id] && <VpaNote change={changes[p.id]} className="mt-0.5 text-xs" />}
               </span>
             </button>
           </li>
@@ -690,16 +720,7 @@ function ExpenseSheet({ people, me, onClose, onSave }: { people: Person[]; me: s
   const [exact, setExact] = useState<Record<string, string>>({});
   const [tried, setTried] = useState(false);
   const first = useRef<HTMLInputElement>(null);
-  const closeRef = useRef(onClose);
-  useEffect(() => {
-    closeRef.current = onClose;
-  });
-  useEffect(() => {
-    first.current?.focus();
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, []);
+  const ref = useSheet<HTMLDivElement>(onClose);
   const total = toPaise(amt) ?? 0;
   const chosen = people.filter((p) => picked.includes(p.id));
   const split = splitExpense(total, chosen.map((p) => ({ id: p.id, seat: p.seat, weight: weights[p.id] ?? 1, amount: toPaise(exact[p.id] ?? "") ?? 0 })), mode);
@@ -714,10 +735,10 @@ function ExpenseSheet({ people, me, onClose, onSave }: { people: Person[]; me: s
 
   return (
     <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <m.div role="dialog" aria-modal="true" aria-label={t("khata.addExpense")} className="ledger mx-auto max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl pb-6 pr-4 pt-3" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={soft} onClick={(e) => e.stopPropagation()}>
+      <m.div ref={ref} role="dialog" aria-modal="true" aria-label={t("khata.addExpense")} tabIndex={-1} className="ledger mx-auto max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl pb-6 pr-4 pt-3 outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={soft} onClick={(e) => e.stopPropagation()}>
         <h2 className="display ledger-row pl-[60px] text-3xl">{t("khata.addExpense")}</h2>
         <label className="mt-2 block pl-[60px] text-sm font-semibold">{t("khata.what")}
-          <input ref={first} value={desc} maxLength={80} placeholder="Kirana, bijli ka bill, cab..." onChange={(e) => setDesc(e.target.value)} className="tap hand block h-10 w-full border-b-2 border-[#1B1A17] bg-transparent text-xl outline-none" />
+          <input ref={first} data-autofocus value={desc} maxLength={80} placeholder="Kirana, bijli ka bill, cab..." onChange={(e) => setDesc(e.target.value)} className="tap hand block h-10 w-full border-b-2 border-[#1B1A17] bg-transparent text-xl outline-none" />
         </label>
         <label className="mt-2 block pl-[60px] text-sm font-semibold">{t("khata.amount")}
           <span className="flex items-center gap-1 border-b-2 border-[#1B1A17]">
@@ -798,15 +819,13 @@ function ExpenseSheet({ people, me, onClose, onSave }: { people: Person[]; me: s
   );
 }
 
-function PersonSheet({ person, onClose, onSave }: { person: Person | null; onClose: () => void; onSave: (p: { id?: string; name: string; vpa: string | null }) => Promise<string | null> }) {
+function PersonSheet({ person, locked, onClose, onSave }: { person: Person | null; locked: boolean; onClose: () => void; onSave: (p: { id?: string; name: string; vpa: string | null }) => Promise<string | null> }) {
+  const { t } = usePrefs();
   const [name, setName] = useState(person?.name ?? "");
   const [vpa, setVpa] = useState(person?.vpa ?? "");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const first = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    first.current?.focus();
-  }, []);
+  const ref = useSheet<HTMLDivElement>(onClose);
   const save = async () => {
     if (!name.trim()) return setErr("Naam likho.");
     setBusy(true);
@@ -817,20 +836,32 @@ function PersonSheet({ person, onClose, onSave }: { person: Person | null; onClo
   };
   return (
     <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <m.div role="dialog" aria-modal="true" aria-label={person ? "Naam badlo" : "Naya naam"} className="pad mx-auto w-full max-w-xl rounded-t-2xl px-5 pb-6 pt-3" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={soft} onClick={(e) => e.stopPropagation()}>
+      <m.div ref={ref} role="dialog" aria-modal="true" aria-label={person ? "Naam badlo" : "Naya naam"} tabIndex={-1} className="pad mx-auto w-full max-w-xl rounded-t-2xl px-5 pb-6 pt-3 outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={soft} onClick={(e) => e.stopPropagation()}>
         <p className="display flex h-[54px] items-end pb-2 text-2xl text-[#A61E1E]">{person ? person.name : "Naya naam"}</p>
-        <label className="mt-4 block text-sm font-semibold">Naam
-          <input ref={first} value={name} maxLength={24} onChange={(e) => setName(e.target.value)} className="tap hand block h-10 w-full border-b-2 border-[#1B1A17] bg-transparent text-2xl outline-none" />
-        </label>
-        <label className="mt-3 block text-sm font-semibold">UPI ID (optional)
-          <input value={vpa} placeholder="naam@okicici" onChange={(e) => setVpa(e.target.value.trim())} onKeyDown={(e) => e.key === "Enter" && save()} className="tap mono block h-10 w-full border-b-2 border-[#1B1A17] bg-transparent text-sm outline-none" />
-        </label>
-        <p className="mt-1 text-xs opacity-70">UPI ID ho to hisaab barabar karte waqt seedha UPI app khulega.</p>
-        {err && <p role="alert" className="mt-2 text-sm font-semibold text-[#A61E1E]">{err}</p>}
-        <div className="mt-4 flex gap-2">
-          <button type="button" onClick={onClose} className="tap press rounded-md border border-[#1B1A17] px-4 font-semibold">Abhi nahi</button>
-          <button type="button" disabled={busy} onClick={save} className="tap press flex-1 rounded-md bg-[#1B1A17] text-lg font-semibold text-[#F6EED9] disabled:opacity-60">{busy ? "..." : "Likh do"}</button>
-        </div>
+        {locked && person ? (
+          // they joined with their own passkey: their name and UPI ID are theirs to change
+          <div>
+            <p className="hand text-xl leading-9">{person.name}</p>
+            <p className="mono text-sm leading-9 [overflow-wrap:anywhere]">{person.vpa ?? "UPI ID nahi"}</p>
+            <p className="text-sm leading-9">{person.name} {t("khata.lockedPerson")}</p>
+            <button type="button" data-autofocus onClick={onClose} className="tap press mt-3 w-full rounded-md bg-[#1B1A17] text-lg font-semibold text-[#F6EED9]">Theek hai</button>
+          </div>
+        ) : (
+          <>
+            <label className="block text-sm font-semibold leading-9">Naam
+              <input data-autofocus value={name} maxLength={24} onChange={(e) => setName(e.target.value)} className="tap hand block h-9 w-full border-b-2 border-[#1B1A17] bg-transparent text-2xl leading-9 outline-none" />
+            </label>
+            <label className="block text-sm font-semibold leading-9">UPI ID (optional)
+              <input value={vpa} placeholder="naam@okicici" onChange={(e) => setVpa(e.target.value.trim())} onKeyDown={(e) => e.key === "Enter" && save()} className="tap mono block h-9 w-full border-b-2 border-[#1B1A17] bg-transparent text-sm leading-9 outline-none" />
+            </label>
+            <p className="text-xs leading-9 opacity-70">UPI ID ho to hisaab barabar karte waqt seedha UPI app khulega.</p>
+            {err && <p role="alert" className="text-sm font-semibold leading-snug text-[#A61E1E]">{err}</p>}
+            <div className="mt-3 flex gap-2">
+              <button type="button" onClick={onClose} className="tap press rounded-md border border-[#1B1A17] px-4 font-semibold">Abhi nahi</button>
+              <button type="button" disabled={busy} onClick={save} className="tap press flex-1 rounded-md bg-[#1B1A17] text-lg font-semibold text-[#F6EED9] disabled:opacity-60">{busy ? "..." : "Likh do"}</button>
+            </div>
+          </>
+        )}
       </m.div>
     </m.div>
   );

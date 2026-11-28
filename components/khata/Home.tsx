@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, fmtDate } from "@/lib/client";
 import { Money } from "../art";
 import { usePrefs } from "../Prefs";
+import { useSheet } from "../useSheet";
 import { Bookmark, StepIcon, Tiffin, tiffinInk } from "./art";
 
 const snap = { type: "spring", stiffness: 520, damping: 34 } as const;
@@ -27,7 +28,7 @@ export function KhataHome({ user, groups: initial, history: firstHistory }: { us
       <header className="flex items-center justify-between">
         <Link href="/" className="tap press inline-flex items-center gap-1 text-sm font-semibold">
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
-          Counter
+          {t("nav.counter")}
         </Link>
         <Profile user={user} />
       </header>
@@ -61,12 +62,18 @@ export function KhataHome({ user, groups: initial, history: firstHistory }: { us
               </m.li>
             ))}
           </AnimatePresence>
-          <li className="shrink-0">
-            <button type="button" onClick={() => setMaking(true)} className="tap press flex w-28 flex-col items-center opacity-80">
-              <Tiffin n={groups.length + 1} ghost />
-              <span className="hand mt-1 text-lg font-bold">+ {t("khata.newTiffin")}</span>
-            </button>
-          </li>
+          {groups.length > 0 ? (
+            <li className="shrink-0">
+              <button type="button" onClick={() => setMaking(true)} className="tap press flex w-28 flex-col items-center opacity-80">
+                <Tiffin n={groups.length + 1} ghost />
+                <span className="hand mt-1 text-lg font-bold">+ {t("khata.newTiffin")}</span>
+              </button>
+            </li>
+          ) : (
+            <li className="shrink-0" aria-hidden="true">
+              <span className="flex w-28 flex-col items-center opacity-60"><Tiffin n={1} ghost /></span>
+            </li>
+          )}
         </ul>
         <div className="teak h-4 rounded shadow-md" />
         <div className="mx-3 h-2 rounded-b bg-[#5b3b22]" />
@@ -101,6 +108,20 @@ function Profile({ user }: { user: { name: string; vpa: string | null } }) {
   const [name, setName] = useState(user.name);
   const [vpa, setVpa] = useState(user.vpa ?? "");
   const [msg, setMsg] = useState("");
+  const [closing, setClosing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const erase = async () => {
+    setBusy(true);
+    setMsg("");
+    try {
+      await api("/api/me", "DELETE");
+      router.replace("/");
+      router.refresh();
+    } catch (e) {
+      setMsg((e as Error).message);
+      setBusy(false);
+    }
+  };
   const save = async () => {
     setMsg("");
     try {
@@ -132,6 +153,21 @@ function Profile({ user }: { user: { name: string; vpa: string | null } }) {
             <div className="mt-3 flex gap-2">
               <button type="button" onClick={save} className="tap press flex-1 rounded-md bg-[var(--chutney-deep)] font-semibold text-white">{t("khata.save")}</button>
               <button type="button" onClick={out} className="tap press rounded-md border border-[#1B1A17] px-3 text-sm font-semibold">{t("login.logout")}</button>
+            </div>
+            {/* erasing the account: asked twice, in plain words, with what stays and what goes */}
+            <div className="mt-3 border-t border-dashed border-[#1B1A1740] pt-2">
+              {!closing ? (
+                <button type="button" onClick={() => setClosing(true)} className="tap text-sm font-semibold text-[var(--stamp-red-deep)] underline underline-offset-4">{t("khata.closeAccount")}</button>
+              ) : (
+                <div role="alert">
+                  <p className="text-sm leading-snug">{t("khata.closeSure")}</p>
+                  <p className="mt-1 text-xs leading-snug opacity-75">{t("khata.closePasskey")}</p>
+                  <div className="mt-2 flex gap-2">
+                    <button type="button" disabled={busy} onClick={erase} className="tap press flex-1 rounded-md bg-[var(--stamp-red-deep)] text-sm font-semibold text-[#F6EED9] disabled:opacity-50">{busy ? "..." : t("khata.closeYes")}</button>
+                    <button type="button" onClick={() => setClosing(false)} className="tap press rounded-md border border-[#1B1A17] px-3 text-sm font-semibold">{t("khata.no")}</button>
+                  </div>
+                </div>
+              )}
             </div>
           </m.div>
         )}
@@ -175,7 +211,7 @@ function HistoryBook({ first }: { first: History }) {
       <div className="ledger rounded-sm pb-4 pt-2">
         <h2 className="display ledger-row pl-[60px] pr-3 text-2xl">{t("khata.history")}</h2>
         <div className="ledger-row pl-[60px] pr-3">
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("khata.search")} aria-label={t("khata.search")} className="tap hand h-8 w-full border-b border-dashed border-[#1B1A1780] bg-transparent text-lg outline-none" />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("khata.search")} aria-label={t("khata.searchLabel")} title={t("khata.searchLabel")} className="tap hand h-8 w-full border-b border-dashed border-[#1B1A1780] bg-transparent text-lg outline-none" />
         </div>
         {loading && rows.length === 0 ? (
           <ul aria-busy="true">{[0, 1, 2].map((i) => <li key={i} className="ledger-row flex items-center gap-3 pl-2 pr-3"><span className="ph h-3 w-8" /><span className="ph ml-4 h-3 flex-1" /><span className="ph h-3 w-14" /></li>)}</ul>
@@ -212,7 +248,7 @@ function NewTiffin({ n, onClose, onPending, onFailed }: { n: number; onClose: ()
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const firstRef = useRef<HTMLInputElement>(null);
-  useEffect(() => firstRef.current?.focus(), []);
+  const ref = useSheet<HTMLDivElement>(onClose);
   const save = async () => {
     if (!name.trim()) return setErr(`${t("khata.groupName")}? ${t("khata.groupHint")}.`);
     const list = people.filter((p) => p.name.trim()).map((p) => ({ name: p.name.trim().slice(0, 24), vpa: p.vpa.trim() || null }));
@@ -231,13 +267,13 @@ function NewTiffin({ n, onClose, onPending, onFailed }: { n: number; onClose: ()
   };
   return (
     <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <m.div role="dialog" aria-modal="true" aria-label={t("khata.newTiffin")} className="ledger mx-auto max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl pb-6 pr-4 pt-3" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={soft} onClick={(e) => e.stopPropagation()}>
+      <m.div ref={ref} role="dialog" aria-modal="true" aria-label={t("khata.newTiffin")} tabIndex={-1} className="ledger mx-auto max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl pb-6 pr-4 pt-3 outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={soft} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start gap-3 pl-3">
           <Tiffin n={n} size={56} tiers={kind === "trip" ? 2 : kind === "lunch" ? 4 : 3} />
           <div className="flex-1 pl-2">
             <h2 className="display text-3xl">{t("khata.newTiffin")}</h2>
             <label htmlFor="kp-gname" className="mt-1 block text-sm font-semibold">{t("khata.groupName")}</label>
-            <input id="kp-gname" ref={firstRef} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="Flat 302" className="tap hand h-9 w-full border-b-2 border-[#1B1A17] bg-transparent text-2xl outline-none" />
+            <input id="kp-gname" ref={firstRef} data-autofocus value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="Flat 302" className="tap hand h-9 w-full border-b-2 border-[#1B1A17] bg-transparent text-2xl outline-none" />
             <p className="mt-1 text-xs opacity-70">{t("khata.groupHint")}</p>
           </div>
         </div>

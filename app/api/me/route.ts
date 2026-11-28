@@ -1,8 +1,8 @@
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { sql } from "@/lib/db";
-import { listGroups } from "@/lib/db/tenant";
-import { userFromReq } from "@/lib/server/auth";
+import { eraseUser, listGroups, setMyVpa } from "@/lib/db/tenant";
+import { SESS_COOKIE, userFromReq } from "@/lib/server/auth";
 import { body, needUser } from "@/lib/server/api";
 import { fail, json, VPA_RX } from "@/lib/server/security";
 
@@ -22,10 +22,18 @@ export async function PATCH(req: NextRequest) {
   const b = await body(req, (v) => Patch.parse(v));
   if (b instanceof Response) return b;
   if (b.vpa && !VPA_RX.test(b.vpa)) return fail("UPI ID sahi nahi lag raha. Jaise: naam@okicici");
-  await sql(
-    `update users set display_name = coalesce($2, display_name), default_vpa = case when $4 then $3 else default_vpa end where id = $1`,
-    [u.id, b.name ?? null, b.vpa || null, b.vpa !== undefined],
-  );
-  if (b.vpa !== undefined) await sql(`update group_people set vpa = $2 where user_id = $1`, [u.id, b.vpa || null]);
+  if (b.name) await sql(`update users set display_name = $2 where id = $1`, [u.id, b.name]);
+  // every group this person is in gets the new UPI ID, and each change is written down with who made it
+  if (b.vpa !== undefined) await setMyVpa(u.id, b.vpa || null);
   return json({ ok: true });
+}
+
+/** "Khata band karo": erase the account, its passkeys, sessions and the groups it made. Asked twice in the page first. */
+export async function DELETE(req: NextRequest) {
+  const u = await needUser(req, true);
+  if (u instanceof Response) return u;
+  await eraseUser(u.id);
+  const res = NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+  res.cookies.set(SESS_COOKIE, "", { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 0 });
+  return res;
 }

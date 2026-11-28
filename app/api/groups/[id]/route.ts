@@ -25,5 +25,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
 export async function DELETE(req: NextRequest, ctx: Ctx) {
   const u = await needUser(req, true);
   if (u instanceof Response) return u;
-  return (await deleteGroup(u.id, (await ctx.params).id)) ? json({ ok: true }) : fail("Sirf khata banane wala ise mita sakta hai.", 403);
+  const r = await deleteGroup(u.id, (await ctx.params).id);
+  if (r === "ok") return json({ ok: true });
+  if (r === "forbidden") return fail("Sirf khata banane wala ise mita sakta hai.", 403);
+  return fail("Group abhi mit nahi paaya. Thodi der mein phir try karo.", 409);
 }

@@ -1,7 +1,7 @@
 import type { NextRequest, NextResponse } from "next/server";
 import { sql, tx, type Q } from "../db";
 import { applyOp, billOf, maskVpa, type Actor, type Op, type RoomState, type Snapshot } from "../room/ops";
-import { DEV_COOKIE, hostCookie, sha256, token } from "./security";
+import { DEV_COOKIE, hostCookie, limited, sha256, token } from "./security";
 
 export interface RoomRow {
   code: string;
@@ -134,7 +134,12 @@ export async function runOps(code: string, ops: Op[], hostTok: string | undefine
         rejected.push({ opId: op.opId, reason: "join_first" });
         continue;
       }
-      const r = applyOp(state, op, actor);
+      let r: ReturnType<typeof applyOp>;
+      try {
+        r = applyOp(state, op, actor);
+      } catch {
+        r = { ok: false, reason: "bad_op" };
+      }
       if (!r.ok) {
         rejected.push({ opId: op.opId, reason: r.reason });
         continue;
@@ -212,7 +217,11 @@ async function ledgerHooks(q: Q, room: RoomRow, s: RoomState, ops: Op[]) {
   }
 }
 
-export async function joinRoom(code: string, devTok: string, hostTok: string | undefined, name: string, seatId: string | null) {
+/**
+ * Take a seat. A device that already sits at the table gets its seat back for free; `gate` runs only when a
+ * new seat is about to be taken, so double taps, retries and re-opened links never use up anyone's budget.
+ */
+export async function joinRoom(code: string, devTok: string, hostTok: string | undefined, name: string, seatId: string | null, gate?: () => Promise<number>) {
   return tx(async (q) => {
     const room = await loadRoom(q, code, true);
     if (!room) return { error: "not_found" as const };
@@ -220,15 +229,17 @@ export async function joinRoom(code: string, devTok: string, hostTok: string | u
     if (actor.memberId) return { room, actor };
     const s = room.snapshot;
     if (s.status === "closed") return { error: "closed" as const };
+    const placeholder = seatId ? s.members.find((m) => m.id === seatId && !m.joined && m.id !== s.hostMemberId) : undefined;
+    if (!placeholder && s.members.length >= 20) return { error: "full" as const };
+    const wait = gate ? await gate() : 0;
+    if (wait) return { error: "slow" as const, wait };
     const devHash = sha256(devTok);
     let memberId: string;
-    const placeholder = seatId ? s.members.find((m) => m.id === seatId && !m.joined && m.id !== s.hostMemberId) : undefined;
     if (placeholder) {
       placeholder.joined = true;
       placeholder.name = name;
       memberId = placeholder.id;
     } else {
-      if (s.members.length >= 20) return { error: "full" as const };
       memberId = crypto.randomUUID();
       const seat = Math.max(0, ...s.members.map((m) => m.seat)) + 1;
       s.members.push({ id: memberId, seat, name, joined: true });
@@ -244,3 +255,7 @@ export async function joinRoom(code: string, devTok: string, hostTok: string | u
     return { room: fresh, actor: { isHost: false, memberId } };
   });
 }
+
+/** The budget for new seats: 5 an hour from one phone, 40 a day across the room. Only spent when a seat is really taken. */
+export const joinGate = (code: string, devTok: string) => async () =>
+  (await limited(`room:join:${code}:${sha256(devTok).toString("hex").slice(0, 32)}`, 5, 3600)) || (await limited(`room:seats:${code}`, 40, 86400));

@@ -5,10 +5,12 @@ import { langFrom } from "@/lib/i18n";
 import { Prefs } from "@/components/Prefs";
 import "./globals.css";
 
-const rozha = Rozha_One({ weight: "400", subsets: ["latin", "devanagari"], variable: "--f-rozha", display: "swap", preload: false });
-const mukta = Mukta({ weight: ["400", "600", "800"], subsets: ["latin", "devanagari"], variable: "--f-mukta", display: "swap" });
-const plex = IBM_Plex_Mono({ weight: "500", subsets: ["latin"], variable: "--f-plex", display: "swap" });
-const kalam = Kalam({ weight: ["400", "700"], subsets: ["latin", "devanagari"], variable: "--f-kalam", display: "swap", preload: false });
+// Only Latin files are preloaded for first paint. The Devanagari faces are still declared (by unicode-range),
+// so the browser fetches them only when Hindi text is actually on the page.
+const rozha = Rozha_One({ weight: "400", subsets: ["latin"], variable: "--f-rozha", display: "swap", preload: false });
+const mukta = Mukta({ weight: ["400", "600", "800"], subsets: ["latin"], variable: "--f-mukta", display: "swap" });
+const plex = IBM_Plex_Mono({ weight: "500", subsets: ["latin"], variable: "--f-plex", display: "swap", preload: false });
+const kalam = Kalam({ weight: ["400", "700"], subsets: ["latin"], variable: "--f-kalam", display: "swap", preload: false });
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://khaya-piya.vercel.app"),

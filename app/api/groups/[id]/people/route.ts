@@ -15,6 +15,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const b = await body(req, (v) => Body.parse(v));
   if (b instanceof Response) return b;
   if (b.people.some((p) => p.vpa && !VPA_RX.test(p.vpa))) return fail("UPI ID sahi nahi lag raha. Jaise: naam@okicici");
-  const people = await upsertPeople(u.id, (await ctx.params).id, b.people.map((p) => ({ id: p.id, name: p.name, vpa: p.vpa || null })));
-  return people ? json({ people }) : fail("Ye khata nahi mila.", 404);
+  const r = await upsertPeople(u.id, (await ctx.params).id, b.people.map((p) => ({ id: p.id, name: p.name, vpa: p.vpa || null })));
+  if (!r) return fail("Ye khata nahi mila.", 404);
+  // someone who joined with their own account is the only one who changes their name or UPI ID
+  if (r.refused.length) return json({ error: `${r.refused.join(", ")} khud apna naam aur UPI ID badlega, apne khate se.`, people: r.people }, 403);
+  return json({ people: r.people });
 }
