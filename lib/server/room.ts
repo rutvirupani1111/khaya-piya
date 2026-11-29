@@ -105,12 +105,12 @@ export async function syncTables(q: Q, code: string, s: RoomState) {
 export async function writeRoom(q: Q, room: RoomRow, s: RoomState, version: number) {
   const ttl = room.is_demo ? "24 hours" : "30 days";
   await q.query(
-    `update rooms set snapshot = $2, version = $3, status = $4, payee_name = $5,
+    `update rooms set snapshot = $2, version = $3, status = $4, payee_name = $5, printed_total_paise = $7,
        vpa = case when $4 = 'closed' then null else vpa end,
        host_member_id = $6, updated_at = now(),
        expires_at = case when is_demo then expires_at else now() + interval '${ttl}' end
      where code = $1`,
-    [room.code, JSON.stringify(s), version, s.status, s.payeeName || null, s.hostMemberId],
+    [room.code, JSON.stringify(s), version, s.status, s.payeeName || null, s.hostMemberId, s.printedTotal],
   );
   await syncTables(q, room.code, s);
 }

@@ -1,5 +1,9 @@
-import { Counter } from "@/components/Studio";
+import type { Metadata } from "next";
+import { Counter } from "@/components/studio/Counter";
 
+export const metadata: Metadata = { title: "Sample bill · KhayaPiya" };
+
+/** The sample bill, always opened fresh, with the "try this" path. */
 export default function Page() {
-  return <Counter demo reader={!!process.env.GEMINI_API_KEY} />;
+  return <Counter mode="demo" reader={false} />;
 }

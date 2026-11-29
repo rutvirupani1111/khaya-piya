@@ -47,15 +47,25 @@ export interface BillResult {
   unclaimed: string[];
   diff: number; // printed - computed (after auto round-off). 0 when no printed total.
   autoRoundoff: number;
+  /** printed total = computed total = the sum of everyone's shares, every dish has someone, every charge lands on someone */
   balanced: boolean;
   discountErrors: string[];
+  /** charges with an amount that nobody is charged for: they apply to no dish, or only to dishes worth nothing */
+  chargeErrors: string[];
+  /** the sum of everyone's totals; equals computedTotal whenever every dish and charge has someone */
+  sharesTotal: number;
   bonuses: Bonus[];
 }
 
 const UNCLAIMED = "_";
 
-/** Largest-remainder split. Ties on remainder go to the lower seat. */
-export function allocate(total: number, weights: number[], seats: number[]): { shares: number[]; bonus: number[] } {
+/**
+ * Largest-remainder split. A tie on the remainder goes to whoever has had the fewest spare paise so far (`given`,
+ * the net spare paise each holder has already taken on this bill), then to the lower seat. Passing `given` through
+ * every split of one bill is what keeps identical orders identical: the spare paisa of each tax goes round the
+ * table instead of always landing on the first seats.
+ */
+export function allocate(total: number, weights: number[], seats: number[], given?: number[]): { shares: number[]; bonus: number[] } {
   const n = weights.length;
   const shares = new Array<number>(n).fill(0);
   const bonus = new Array<number>(n).fill(0);
@@ -73,7 +83,9 @@ export function allocate(total: number, weights: number[], seats: number[]): { s
     rem.push({ k, r: p % BW });
   }
   let left = Math.abs(total) - sum;
-  rem.sort((a, b) => (a.r === b.r ? seats[a.k] - seats[b.k] : a.r > b.r ? -1 : 1));
+  // a spare paisa of a discount is money off, so it goes first to whoever has taken the most spare paise
+  const owed = (k: number) => (given ? (neg ? -given[k] : given[k]) : 0);
+  rem.sort((a, b) => (a.r !== b.r ? (a.r > b.r ? -1 : 1) : owed(a.k) !== owed(b.k) ? owed(a.k) - owed(b.k) : seats[a.k] - seats[b.k]));
   for (let i = 0; i < rem.length && left > 0; i++) {
     if (weights[rem[i].k] === 0) continue;
     shares[rem[i].k] += 1;
@@ -96,6 +108,22 @@ export function chargeIsNegative(kind: ChargeKind) {
   return kind === "discount";
 }
 
+/** The total of the items a charge applies to: its scope, or every item when it has none. */
+export function scopeTotal(c: Pick<Charge, "scope">, items: Item[]) {
+  return items.filter((it) => !c.scope || c.scope.includes(it.id)).reduce((a, it) => a + it.amount, 0);
+}
+
+/** What a charge adds to the bill (negative for a discount). `ignoreOff` gives what it would add if it were on. */
+export function chargeAmount(c: Charge, items: Item[], ignoreOff = false): number {
+  if (!ignoreOff && (c.included || c.removed)) return 0;
+  let a: number;
+  if (c.mode === "percent") a = roundHalfEven(BigInt(Math.abs(c.value)) * BigInt(scopeTotal(c, items)), 10000n);
+  else a = Math.abs(c.value);
+  if (chargeIsNegative(c.kind)) a = -a;
+  else if (c.kind === "roundoff") a = c.value < 0 ? -a : a;
+  return a;
+}
+
 export function computeBill(input: BillInput): BillResult {
   const members = [...input.members].sort((a, b) => a.seat - b.seat);
   const per: Record<string, MemberBill> = {};
@@ -103,6 +131,12 @@ export function computeBill(input: BillInput): BillResult {
   const bonuses: Bonus[] = [];
   const seatOf = (id: string) => (id === UNCLAIMED ? 9999 : members.find((m) => m.id === id)?.seat ?? 9998);
   const validIds = new Set(members.map((m) => m.id));
+  // net spare paise each person has taken so far, so the next tie goes to someone else
+  const given: Record<string, number> = {};
+  const givenOf = (ids: string[]) => ids.map((h) => given[h] ?? 0);
+  const take = (h: string, b: number, neg: boolean) => {
+    if (b) given[h] = (given[h] ?? 0) + (neg ? -1 : 1);
+  };
 
   // 1. item shares; unclaimed items go to a pseudo-member so charges are not inflated for claimers
   const itemShare: Record<string, Record<string, number>> = {};
@@ -119,8 +153,9 @@ export function computeBill(input: BillInput): BillResult {
       continue;
     }
     const W = cl.reduce((a, c) => a + c.weight, 0);
-    const { shares, bonus } = allocate(it.amount, cl.map((c) => c.weight), cl.map((c) => seatOf(c.memberId)));
+    const { shares, bonus } = allocate(it.amount, cl.map((c) => c.weight), cl.map((c) => seatOf(c.memberId)), givenOf(cl.map((c) => c.memberId)));
     cl.forEach((c, k) => {
+      take(c.memberId, bonus[k], it.amount < 0);
       itemShare[it.id][c.memberId] = shares[k];
       per[c.memberId].items += shares[k];
       per[c.memberId].lines.push({ itemId: it.id, share: shares[k], weight: c.weight, of: W });
@@ -131,6 +166,7 @@ export function computeBill(input: BillInput): BillResult {
   // 2. charges
   const chargeAmounts: Record<string, number> = {};
   const discountErrors: string[] = [];
+  const chargeErrors: string[] = [];
   let chargesTotal = 0;
   const holders = [...members.map((m) => m.id), UNCLAIMED];
   const splitCharge = (c: Charge, amount: number) => {
@@ -142,6 +178,11 @@ export function computeBill(input: BillInput): BillResult {
       for (const [h, s] of Object.entries(itemShare[it.id] || {})) base[h] = (base[h] || 0) + s;
     }
     const ids = holders.filter((h) => base[h] > 0);
+    // nobody to charge: the charge applies to no dish, or only to dishes worth nothing
+    if (!ids.length) {
+      chargeErrors.push(c.id);
+      return;
+    }
     const weights = ids.map((h) => (c.split === "equal" ? (h === UNCLAIMED ? 0 : 1) : base[h]));
     if (c.split === "equal" && ids.includes(UNCLAIMED)) {
       // equal split among claimers only; the unclaimed part waits as a proportional slice
@@ -149,31 +190,22 @@ export function computeBill(input: BillInput): BillResult {
       const scopeTotal = Object.values(base).reduce((a, b) => a + b, 0);
       const reserved = scopeTotal > 0 ? Math.floor((amount * uncl) / scopeTotal) : 0;
       const real = ids.filter((h) => h !== UNCLAIMED);
-      const { shares, bonus } = allocate(amount - reserved, real.map(() => 1), real.map(seatOf));
-      real.forEach((h, k) => give(c, h, shares[k], bonus[k], real.length));
+      const { shares, bonus } = allocate(amount - reserved, real.map(() => 1), real.map(seatOf), givenOf(real));
+      real.forEach((h, k) => give(c, h, shares[k], bonus[k], real.length, amount < 0));
       return;
     }
-    const { shares, bonus } = allocate(amount, weights, ids.map(seatOf));
-    ids.forEach((h, k) => give(c, h, shares[k], bonus[k], ids.length));
+    const { shares, bonus } = allocate(amount, weights, ids.map(seatOf), givenOf(ids));
+    ids.forEach((h, k) => give(c, h, shares[k], bonus[k], ids.length, amount < 0));
   };
-  const give = (c: Charge, h: string, amt: number, b: number, n: number) => {
+  const give = (c: Charge, h: string, amt: number, b: number, n: number, neg: boolean) => {
     if (h === UNCLAIMED || !per[h]) return;
+    take(h, b, neg);
     per[h].charges[c.id] = (per[h].charges[c.id] || 0) + amt;
     if (b && n > 1) bonuses.push({ memberId: h, on: c.id, label: c.label });
   };
 
-  const scopeTotalOf = (c: Charge) =>
-    input.items.filter((it) => !c.scope || c.scope.includes(it.id)).reduce((a, it) => a + it.amount, 0);
-
-  const amountOf = (c: Charge): number => {
-    if (c.included || c.removed) return 0;
-    let a: number;
-    if (c.mode === "percent") a = roundHalfEven(BigInt(Math.abs(c.value)) * BigInt(scopeTotalOf(c)), 10000n);
-    else a = Math.abs(c.value);
-    if (chargeIsNegative(c.kind)) a = -a;
-    else if (c.kind === "roundoff") a = c.value < 0 ? -a : a;
-    return a;
-  };
+  const scopeTotalOf = (c: Charge) => scopeTotal(c, input.items);
+  const amountOf = (c: Charge): number => chargeAmount(c, input.items);
 
   for (const c of input.charges) {
     let a = amountOf(c);
@@ -202,9 +234,11 @@ export function computeBill(input: BillInput): BillResult {
     }
   }
 
+  let sharesTotal = 0;
   for (const m of members) {
     const p = per[m.id];
     p.total = p.items + Object.values(p.charges).reduce((a, b) => a + b, 0);
+    sharesTotal += p.total;
   }
   const diff = input.printedTotal == null ? 0 : input.printedTotal - computed;
   return {
@@ -216,8 +250,10 @@ export function computeBill(input: BillInput): BillResult {
     unclaimed,
     diff,
     autoRoundoff,
-    balanced: diff === 0 && unclaimed.length === 0,
+    balanced: diff === 0 && unclaimed.length === 0 && chargeErrors.length === 0 && discountErrors.length === 0 && sharesTotal === computed,
     discountErrors,
+    chargeErrors,
+    sharesTotal,
     bonuses,
   };
 }
@@ -255,8 +291,9 @@ export function amountParam(paise: number): string {
   const s = Math.abs(paise);
   return `${Math.floor(s / 100)}.${String(s % 100).padStart(2, "0")}`;
 }
+/** A typed amount in paise. Takes "1,683", "₹1683.5", "Rs 90" and "90/-"; anything else is null. */
 export function toPaise(s: string): number | null {
-  const m = s.replace(/,/g, "").trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
+  const m = s.replace(/[,\s]/g, "").replace(/^(?:₹|rs\.?|inr)/i, "").replace(/\/-$/, "").match(/^(\d+)(?:\.(\d{1,2}))?$/);
   if (!m) return null;
   return Number(m[1]) * 100 + Number((m[2] || "0").padEnd(2, "0"));
 }

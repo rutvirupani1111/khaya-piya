@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { deviceToken, loadRoom, resolveActor, toSnapshot } from "@/lib/server/room";
-import { fail, hostCookie, ipHash, limited, tooMany } from "@/lib/server/security";
+import { failK, hostCookie, ipHash, limited, tooMany } from "@/lib/server/security";
 import { actorTag, type Actor } from "@/lib/room/ops";
 
 export const runtime = "nodejs";
@@ -12,7 +12,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ code: strin
   if (!room) {
     const wait = await limited(`room:miss:ip:${ipHash(req).toString("hex")}`, 30, 60);
     if (wait) return tooMany(wait);
-    return fail("Ye room nahi mila. Link check karo.", 404);
+    return failK("err.roomNotFound", 404);
   }
   const dev = deviceToken(req);
   const actor: Actor = req.nextUrl.searchParams.get("as") === "guest" ? { isHost: false, memberId: null } : await resolveActor(null, room, req.cookies.get(hostCookie(c))?.value, dev.tok);

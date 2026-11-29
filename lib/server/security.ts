@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { sql } from "../db";
+import { tr, type Key } from "../i18n";
 
 export const sha256 = (s: string) => createHash("sha256").update(s).digest();
 export const token = (n = 32) => randomBytes(n).toString("base64url");
@@ -23,6 +24,8 @@ export function json(data: unknown, status = 200, headers: Record<string, string
   return NextResponse.json(data, { status, headers: { "Cache-Control": "no-store", ...headers } });
 }
 export const fail = (msg: string, status = 400) => json({ error: msg }, status);
+/** An error the phone shows in its own language: the key travels with the English words. */
+export const failK = (code: Key, status = 400, extra: Record<string, unknown> = {}) => json({ error: tr("en", code), code, ...extra }, status);
 
 /** Same-origin check for every POST (CSRF). */
 export function badOrigin(req: NextRequest) {
@@ -45,9 +48,25 @@ export function badFormOrigin(req: NextRequest) {
   return !((!o || o === "null") && req.headers.get("sec-fetch-site") === "same-origin");
 }
 
+const MAX_JSON = 32 * 1024;
+/** A JSON body of at most 32 KB. A bigger one is refused from its Content-Length, or as soon as it streams past the limit. */
 export async function readJson(req: NextRequest): Promise<unknown> {
-  const t = await req.text();
-  if (t.length > 32 * 1024) throw new Error("too_large");
+  if (Number(req.headers.get("content-length") || 0) > MAX_JSON) throw new Error("too_large");
+  if (!req.body) return {};
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_JSON) {
+      await reader.cancel().catch(() => {});
+      throw new Error("too_large");
+    }
+    chunks.push(value);
+  }
+  const t = new TextDecoder().decode(Buffer.concat(chunks));
   return JSON.parse(t || "{}");
 }
 
@@ -67,19 +86,19 @@ export async function limited(bucket: string, max: number, windowSec: number): P
   return r && r.count > max ? Math.max(1, Number(r.left) || 1) : 0;
 }
 
-/** How long to wait, in words a person reads at the table. */
+/** How long to wait, in plain words. */
 export function waitWords(sec: number) {
-  if (sec < 90) return `${Math.max(1, Math.round(sec))} second`;
+  if (sec < 90) return `${Math.max(1, Math.round(sec))} seconds`;
   const min = Math.ceil(sec / 60);
-  if (min < 90) return `${min} minute`;
+  if (min < 90) return `${min} minutes`;
   const hr = Math.ceil(sec / 3600);
-  if (hr < 36) return `${hr} ghante`;
-  return `${Math.ceil(sec / 86400)} din`;
+  if (hr < 36) return `${hr} hours`;
+  return `${Math.ceil(sec / 86400)} days`;
 }
 
 /** 429 with the real wait, in the message and in Retry-After. */
 export const tooMany = (retrySec = 60, msg?: string) =>
-  json({ error: msg ?? `Thoda ruk jao. Bahut jaldi jaldi ho raha hai, ${waitWords(retrySec)} baad try karo.`, retryAfter: retrySec }, 429, { "Retry-After": String(Math.ceil(retrySec)) });
+  json({ error: msg ?? `${tr("en", "err.slow")} (${waitWords(retrySec)})`, code: msg ? undefined : "err.slow", retryAfter: retrySec }, 429, { "Retry-After": String(Math.ceil(retrySec)) });
 
 export function hashPassword(pw: string) {
   const salt = randomBytes(16);

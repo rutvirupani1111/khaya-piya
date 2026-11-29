@@ -1,7 +1,7 @@
 // The ledger at its final size while the page is fetched: tiffin, binding, ruled lines. No spinner.
 export default function Loading() {
   return (
-    <main className="mx-auto min-h-dvh max-w-xl px-4 pt-4" aria-busy="true" aria-label="Khata khul raha hai">
+    <main className="mx-auto min-h-dvh max-w-xl px-4 pt-4" aria-busy="true" aria-label="Loading">
       <div className="flex justify-between"><div className="ph-light h-11 w-28" /><div className="ph-light h-11 w-28" /></div>
       <div className="mt-3 flex items-end gap-3">
         <div className="ph-light h-[110px] w-[76px] rounded-lg" />

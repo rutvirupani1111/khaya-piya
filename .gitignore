@@ -8,3 +8,5 @@ next-env.d.ts
 AGENTS.md
 *.png
 notes/
+
+!public/*.png

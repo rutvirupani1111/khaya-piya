@@ -1,5 +1,8 @@
 "use client";
-// Small fetch helper for the signed-in screens: JSON in, JSON out, the server's Hinglish error on failure.
+// Small fetch helper for the signed-in screens: JSON in, JSON out, the server's error in the reader's language.
+import { langFrom, tr, hasKey } from "./i18n";
+
+const lang = () => langFrom(typeof document !== "undefined" ? document.documentElement.dataset.lang : undefined);
 export class ApiError extends Error {
   constructor(message: string, public status: number) {
     super(message);
@@ -16,10 +19,13 @@ export async function api<T = unknown>(path: string, method: "GET" | "POST" | "P
       cache: "no-store",
     });
   } catch {
-    throw new ApiError("Network nahi mila. Thodi der mein phir try karo.", 0);
+    throw new ApiError(tr(lang(), "err.network"), 0);
   }
-  const j = (await r.json().catch(() => ({}))) as T & { error?: string };
-  if (!r.ok) throw new ApiError(j.error || "Kuch gadbad ho gayi.", r.status);
+  const j = (await r.json().catch(() => ({}))) as T & { error?: string; code?: string; names?: string[] };
+  if (!r.ok) {
+    const msg = j.code && hasKey(j.code) ? `${j.names?.length ? `${j.names.join(", ")}: ` : ""}${tr(lang(), j.code)}` : j.error || tr(lang(), "err.generic");
+    throw new ApiError(msg, r.status);
+  }
   return j;
 }
 

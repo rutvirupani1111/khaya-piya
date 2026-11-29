@@ -3,22 +3,22 @@ import { NextResponse, type NextRequest } from "next/server";
 import { sql } from "@/lib/db";
 import { claimDevice, rp, startSession, takeChallenge } from "@/lib/server/auth";
 import { deviceToken, setDeviceCookie } from "@/lib/server/room";
-import { badOrigin, fail, readJson } from "@/lib/server/security";
+import { badOrigin, fail, failK, readJson } from "@/lib/server/security";
 
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   if (badOrigin(req)) return fail("bad_origin", 403);
   const chal = await takeChallenge(req, "reg");
-  if (!chal) return fail("Der ho gayi. Ek baar phir try karo.");
+  if (!chal) return failK("err.passkeyLate");
   const { rpID, origin } = rp(req);
   let info;
   try {
     const v = await verifyRegistrationResponse({ response: (await readJson(req)) as RegistrationResponseJSON, expectedChallenge: chal.challenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: false });
-    if (!v.verified || !v.registrationInfo) return fail("Passkey nahi bana.");
+    if (!v.verified || !v.registrationInfo) return failK("err.passkeyBad");
     info = v.registrationInfo;
   } catch {
-    return fail("Passkey nahi bana.");
+    return failK("err.passkeyBad");
   }
   let userId = chal.user_id;
   if (!userId) {

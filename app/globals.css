@@ -1,22 +1,45 @@
 @import "tailwindcss";
 
+/*
+ * Tokens. Every text colour here is at least 4.5:1 on the surface it sits on, in both themes.
+ * The eatery props (receipt paper, chalk board, teak) are pictures: they keep their own colours in both themes.
+ */
 :root {
   --bg: #f6eed9;
-  --kot-paper: #f6eed9;
+  --surface: #fffcf3;
+  --surface-2: #f1e8d0;
+  --field-bg: #fffefa;
+  --text: #1b1a17;
+  --muted: #5a5346;
+  --line: rgba(27, 26, 23, 0.14);
+  --line-strong: rgba(27, 26, 23, 0.34);
+  --hover: rgba(27, 26, 23, 0.06);
+  --primary: #a61e1e;
+  --primary-hover: #8c1818;
+  --on-primary: #fffaf0;
+  --disabled-bg: #dcd5c5;
+  --disabled-text: #4a4438;
+  --green: #1d6b3e;
+  --green-bg: #e3f1e6;
+  --warn-bg: #fff0c2;
+  --warn-text: #4d3a00;
+  --warn-line: #d9a400;
+  --error: #a61e1e;
+  --error-bg: #fbe3e0;
+  --chip-on: #1b1a17;
+  --chip-on-text: #fffaf0;
+  --focus: #7a4f00;
+  --guide: #f4b400;
+
+  /* props and seat colours */
   --ink: #1b1a17;
-  --ink-on-bg: #1b1a17;
+  --ink-on-bg: var(--text);
+  --kot-paper: #f6eed9;
   --stamp-red: #d62828;
   --stamp-red-deep: #a61e1e;
   --haldi: #f4b400;
   --chutney: #2e9e5b;
   --chutney-deep: #1d6b3e;
-  --formica: #8fd3c1;
-  --formica-deep: #3e8f7e;
-  --formica-ink: #2c6b5e;
-  --steel: #b8c2c6;
-  --steel-shadow: #5f6b70;
-  --teak: #8a5a34;
-  --chai: #6b3e26;
   --paan: #e8578b;
   --paan-deep: #b0306a;
   --teal: #1f8a8a;
@@ -24,59 +47,151 @@
   --chalk: #21352b;
   --copper: #b87333;
   --leather: #1c1a19;
+  --teak: #8a5a34;
+  --chai: #6b3e26;
+  --steel: #b8c2c6;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #15211b;
-    --ink-on-bg: #ede6d3;
-    --kot-paper: #e9dfc6;
-    --stamp-red: #ff6b5e;
-    --haldi: #ffc93c;
-    --chutney-deep: #5cc98a;
-    --paan-deep: #ff8fb3;
-    --teal-deep: #4fc1c1;
-    --chai: #c98a5e;
-    --steel: #9fb3aa;
-    --formica: #2c5a50;
-    --formica-ink: #9fd8c8;
+    --surface: #1d2a23;
+    --surface-2: #243329;
+    --field-bg: #15211b;
+    --text: #f1ead7;
+    --muted: #bdb6a3;
+    --line: rgba(241, 234, 215, 0.16);
+    --line-strong: rgba(241, 234, 215, 0.4);
+    --hover: rgba(241, 234, 215, 0.08);
+    --primary: #c43a2f;
+    --primary-hover: #d4473b;
+    --on-primary: #ffffff;
+    --disabled-bg: #34413a;
+    --disabled-text: #c9c2ae;
+    --green: #74d69c;
+    --green-bg: #1f3a2b;
+    --warn-bg: #3b3214;
+    --warn-text: #ffdd7a;
+    --warn-line: #a88400;
+    --error: #ff9a90;
+    --error-bg: #3d1f1c;
+    --chip-on: #f1ead7;
+    --chip-on-text: #15211b;
+    --focus: #ffc93c;
+    --kot-paper: #ece2c8;
   }
 }
 :root[data-theme="dark"] {
   --bg: #15211b;
-  --ink-on-bg: #ede6d3;
-  --kot-paper: #e9dfc6;
-  --stamp-red: #ff6b5e;
-  --haldi: #ffc93c;
-  --chutney-deep: #5cc98a;
-  --paan-deep: #ff8fb3;
-  --teal-deep: #4fc1c1;
-  --chai: #c98a5e;
-  --steel: #9fb3aa;
-  --formica: #2c5a50;
-  --formica-ink: #9fd8c8;
+  --surface: #1d2a23;
+  --surface-2: #243329;
+  --field-bg: #15211b;
+  --text: #f1ead7;
+  --muted: #bdb6a3;
+  --line: rgba(241, 234, 215, 0.16);
+  --line-strong: rgba(241, 234, 215, 0.4);
+  --hover: rgba(241, 234, 215, 0.08);
+  --primary: #c43a2f;
+  --primary-hover: #d4473b;
+  --on-primary: #ffffff;
+  --disabled-bg: #34413a;
+  --disabled-text: #c9c2ae;
+  --green: #74d69c;
+  --green-bg: #1f3a2b;
+  --warn-bg: #3b3214;
+  --warn-text: #ffdd7a;
+  --warn-line: #a88400;
+  --error: #ff9a90;
+  --error-bg: #3d1f1c;
+  --chip-on: #f1ead7;
+  --chip-on-text: #15211b;
+  --focus: #ffc93c;
+  --kot-paper: #ece2c8;
 }
 
 @theme inline {
   --font-display: var(--f-rozha);
   --font-sans: var(--f-mukta);
   --font-mono: var(--f-plex);
-  --font-hand: var(--f-kalam);
 }
 
 html { -webkit-tap-highlight-color: transparent; }
 body {
   background: var(--bg);
-  color: var(--ink-on-bg);
-  font-family: var(--f-mukta), sans-serif;
+  color: var(--text);
+  font-family: var(--f-mukta), system-ui, sans-serif;
   font-size: 16px;
+  line-height: 1.45;
   overflow-x: hidden;
 }
-.display { font-family: var(--f-rozha), serif; line-height: 1.05; }
-.mono { font-family: var(--f-plex), monospace; font-variant-numeric: tabular-nums; }
-.hand { font-family: var(--f-kalam), cursive; }
-.rupee { font-family: var(--f-mukta), sans-serif; }
+/* one display face, for page headings only */
+.display { font-family: var(--f-rozha), Georgia, serif; line-height: 1.1; font-weight: 400; }
+.mono { font-family: var(--f-plex), ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+/* older screens still say "hand": it is plain text now, no handwriting on controls */
+.hand { font-family: var(--f-mukta), system-ui, sans-serif; }
+.rupee { font-family: var(--f-mukta), system-ui, sans-serif; }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.muted { color: var(--muted); }
+.wrap-any { overflow-wrap: anywhere; word-break: normal; }
+.clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
-/* thermal paper with a faint dotted grain and torn zig-zag edges */
+/* controls: in the components layer, so a utility on the element (pl-7, px-0, bg-transparent) still wins */
+@layer components {
+/* controls */
+.tap { min-height: 44px; min-width: 44px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  min-height: 48px; padding: 0.375rem 1.1rem; border-radius: 10px;
+  font-weight: 600; font-size: 1rem; line-height: 1.25; text-align: center;
+  transition: background-color 120ms, transform 120ms;
+}
+.btn:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(0.98); }
+.btn-primary { background: var(--primary); color: var(--on-primary); }
+.btn-primary:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--primary-hover); }
+.btn-secondary { background: var(--surface); color: var(--text); border: 1.5px solid var(--line-strong); }
+.btn-secondary:hover:not(:disabled) { background: var(--hover); }
+.btn-quiet { color: var(--text); padding-inline: 0.5rem; text-decoration: underline; text-underline-offset: 4px; font-weight: 600; }
+.btn-danger { color: var(--error); border: 1.5px solid currentColor; background: transparent; }
+.btn:disabled, .btn[aria-disabled="true"] { background: var(--disabled-bg); color: var(--disabled-text); border-color: transparent; cursor: not-allowed; }
+.btn-sm { min-height: 44px; padding: 0.25rem 0.8rem; font-size: 0.95rem; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%;
+  min-height: 44px; padding: 0.25rem 0.85rem 0.25rem 0.4rem; border-radius: 999px;
+  border: 1.5px solid var(--line-strong); background: var(--surface); color: var(--text);
+  font-weight: 600; line-height: 1.2; text-align: left;
+}
+.chip[aria-pressed="true"] { background: var(--chip-on); color: var(--chip-on-text); border-color: var(--chip-on); }
+.chip-plain { padding-left: 0.85rem; }
+
+.field {
+  width: 100%; min-height: 48px; padding: 0.5rem 0.75rem; border-radius: 10px;
+  border: 1.5px solid var(--line-strong); background: var(--field-bg); color: var(--text); font-size: 1rem;
+}
+.field::placeholder { color: var(--muted); opacity: 1; }
+.field[aria-invalid="true"] { border-color: var(--error); }
+.field-select { appearance: none; -webkit-appearance: none; color: inherit; }
+.field-select option { color: #1b1a17; background: #fffcf3; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.notice { border-radius: 12px; padding: 0.75rem 0.9rem; line-height: 1.4; }
+.notice-ok { background: var(--green-bg); color: var(--text); }
+.notice-warn { background: var(--warn-bg); color: var(--warn-text); border-left: 4px solid var(--warn-line); }
+.notice-error { background: var(--error-bg); color: var(--text); border-left: 4px solid var(--error); }
+
+}
+
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* the photo buttons are labels wrapping a hidden file input: the ring goes on the label */
+label:has(> input.sr-only:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* the demo's "try this" path lights the one control to press next */
+.guide-next { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--guide); }
+@media (prefers-reduced-motion: no-preference) {
+  .guide-next { animation: guide 1.6s ease-in-out infinite; }
+}
+@keyframes guide { 0%, 100% { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--guide); } 50% { box-shadow: 0 0 0 3px var(--bg), 0 0 0 9px rgba(244, 180, 0, 0.45); } }
+
+/* receipt paper with a faint grain and a torn bottom edge: the bill itself */
 .kot {
   background-color: var(--kot-paper);
   background-image: radial-gradient(rgba(27, 26, 23, 0.05) 0.6px, transparent 0.7px);
@@ -85,7 +200,7 @@ body {
 }
 .torn-bottom {
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), 97.5% 100%, 95% calc(100% - 8px), 92.5% 100%, 90% calc(100% - 8px), 87.5% 100%, 85% calc(100% - 8px), 82.5% 100%, 80% calc(100% - 8px), 77.5% 100%, 75% calc(100% - 8px), 72.5% 100%, 70% calc(100% - 8px), 67.5% 100%, 65% calc(100% - 8px), 62.5% 100%, 60% calc(100% - 8px), 57.5% 100%, 55% calc(100% - 8px), 52.5% 100%, 50% calc(100% - 8px), 47.5% 100%, 45% calc(100% - 8px), 42.5% 100%, 40% calc(100% - 8px), 37.5% 100%, 35% calc(100% - 8px), 32.5% 100%, 30% calc(100% - 8px), 27.5% 100%, 25% calc(100% - 8px), 22.5% 100%, 20% calc(100% - 8px), 17.5% 100%, 15% calc(100% - 8px), 12.5% 100%, 10% calc(100% - 8px), 7.5% 100%, 5% calc(100% - 8px), 2.5% 100%, 0 calc(100% - 8px));
-  padding-bottom: 18px;
+  padding-bottom: 22px;
 }
 .teak {
   background-color: var(--teak);
@@ -94,19 +209,13 @@ body {
     repeating-linear-gradient(88deg, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px 23px),
     linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.18));
 }
-.formica {
-  background-color: var(--formica);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cg fill='none' stroke='%233E8F7E' stroke-width='2.2' stroke-linecap='round' opacity='.45'%3E%3Cpath d='M10 20q10-12 22-2'/%3E%3Cpath d='M58 62q12-10 22 2'/%3E%3Cpath d='M66 14q-6 10 4 16'/%3E%3Cpath d='M18 70q6 10-4 16'/%3E%3C/g%3E%3Cg fill='%233E8F7E' opacity='.35'%3E%3Ccircle cx='46' cy='38' r='1.6'/%3E%3Ccircle cx='84' cy='86' r='1.6'/%3E%3Ccircle cx='30' cy='52' r='1.2'/%3E%3C/g%3E%3C/svg%3E");
-}
 .chalk {
   background-color: var(--chalk);
   background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1.2px);
   background-size: 7px 7px;
   color: #f1ecdf;
 }
-.steel {
-  background: conic-gradient(from 210deg, #cfd7da, #9aa5aa, #dfe5e7, #a8b2b6, #cfd7da), var(--steel);
-}
+.steel { background: conic-gradient(from 210deg, #cfd7da, #9aa5aa, #dfe5e7, #a8b2b6, #cfd7da), var(--steel); }
 .leather {
   background-color: var(--leather);
   background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1.4px), radial-gradient(rgba(0, 0, 0, 0.4) 1px, transparent 1.4px);
@@ -114,34 +223,7 @@ body {
   background-position: 0 0, 3px 4px;
 }
 .stitch { outline: 1.5px dashed rgba(244, 180, 0, 0.45); outline-offset: -10px; }
-.foil {
-  background: linear-gradient(100deg, #b8860b 0%, #f4b400 35%, #fff1b8 50%, #f4b400 65%, #b8860b 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.ledger {
-  background-color: #f7f0dc;
-  background-image: linear-gradient(90deg, transparent 46px, #d62828 46px, #d62828 47.5px, transparent 47.5px, transparent 50px, #d62828 50px, #d62828 51.5px, transparent 51.5px), repeating-linear-gradient(180deg, transparent 0 31px, rgba(31, 138, 138, 0.25) 31px 32px);
-  color: var(--ink);
-}
-.coupon-edge {
-  -webkit-mask: radial-gradient(circle 7px at 0 50%, transparent 98%, #000) left / 51% 22px repeat-y, radial-gradient(circle 7px at 100% 50%, transparent 98%, #000) right / 51% 22px repeat-y;
-  mask: radial-gradient(circle 7px at 0 50%, transparent 98%, #000) left / 51% 22px repeat-y, radial-gradient(circle 7px at 100% 50%, transparent 98%, #000) right / 51% 22px repeat-y;
-}
-.tap { min-height: 44px; min-width: 44px; }
-.press { transition: transform 150ms; }
-.press:active { transform: scale(0.97); }
-:focus-visible { outline: 3px solid var(--haldi); outline-offset: 2px; }
-
-@keyframes wobble { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg); } }
-.wobble { animation: wobble 1.6s ease-in-out 6; }
-@media (prefers-reduced-motion: reduce) {
-  .wobble { animation: none; }
-  *, *::before, *::after { transition-duration: 0.01ms !important; }
-}
-
-/* red cloth ledger binding: a tight weave, darker at the spine */
+.foil { color: #f4b400; }
 .cloth {
   background-color: #8e1c1c;
   background-image:
@@ -150,43 +232,31 @@ body {
     linear-gradient(90deg, rgba(0, 0, 0, 0.35), transparent 18%, transparent 82%, rgba(0, 0, 0, 0.25));
   color: #f6eed9;
 }
-/* waiter's order pad: white carbon paper with blue rules and a red header band */
+.ledger {
+  background-color: #f7f0dc;
+  background-image: linear-gradient(90deg, transparent 46px, #d62828 46px, #d62828 47.5px, transparent 47.5px, transparent 50px, #d62828 50px, #d62828 51.5px, transparent 51.5px), repeating-linear-gradient(180deg, transparent 0 31px, rgba(31, 138, 138, 0.25) 31px 32px);
+  color: var(--ink);
+}
+/* the sign-in card: a plain sheet with one red rule under its title */
 .pad {
   background-color: #fdfbf3;
-  background-image: linear-gradient(180deg, transparent 0 63px, #d62828 63px 65px, transparent 65px), repeating-linear-gradient(180deg, transparent 0 35px, rgba(31, 90, 160, 0.22) 35px 36px);
-  background-position: 0 0, 0 30px;
+  background-image: linear-gradient(180deg, transparent 0 63px, #d62828 63px 65px, transparent 65px);
   color: var(--ink);
 }
 .ledger-row { min-height: 32px; line-height: 32px; }
-/* scene-shaped loading placeholders: they breathe, never spin */
+.press { transition: transform 150ms; }
+.press:active { transform: scale(0.97); }
+
+/* loading placeholders: they breathe, never spin */
 @keyframes breathe { 0%, 100% { opacity: 0.45; } 50% { opacity: 0.8; } }
-.ph { background: rgba(27, 26, 23, 0.14); border-radius: 4px; animation: breathe 1.4s ease-in-out infinite; }
+.ph { background: var(--line); border-radius: 6px; animation: breathe 1.4s ease-in-out infinite; }
 .ph-light { background: rgba(246, 238, 217, 0.22); border-radius: 4px; animation: breathe 1.4s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) {
-  .ph, .ph-light { animation: none; }
-}
-/* walking from one scene of the eatery to the next */
 @keyframes scene-in { from { opacity: 0; } to { opacity: 1; } }
-.scene-in { animation: scene-in 240ms ease-out both; }
-/* fast lane: after this phone's first finished split, scenes swap quicker */
-html[data-fast] .scene-in { animation-duration: 150ms; }
-@media (prefers-reduced-motion: reduce) {
-  .scene-in { animation: none; }
-}
-/* odometer: one 0-9 strip per digit, slid into place */
-.odo-col { display: inline-block; height: 1.2em; line-height: 1.2em; overflow: hidden; vertical-align: bottom; }
-.odo-strip { display: flex; flex-direction: column; transition: transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-.odo-strip > span { height: 1.2em; }
-/* the line most likely read twice pulses once */
+.scene-in { animation: scene-in 200ms ease-out both; }
+html[data-fast] .scene-in { animation-duration: 120ms; }
 @keyframes dup-pulse { 0%, 100% { background: transparent; } 30%, 60% { background: rgba(244, 180, 0, 0.55); } }
 .dup-pulse { animation: dup-pulse 1.2s ease-in-out 1; }
-/* the dashed ink line that ties a shared katori to its thalis for a moment */
-@keyframes ink-tie { from { stroke-dashoffset: 40; opacity: 1; } 70% { opacity: 1; } to { stroke-dashoffset: 0; opacity: 0; } }
-.ink-tie { animation: ink-tie 600ms ease-out forwards; }
 @media (prefers-reduced-motion: reduce) {
-  .odo-strip { transition: none; }
-  .dup-pulse, .ink-tie { animation: none; }
+  .ph, .ph-light, .scene-in, .dup-pulse { animation: none; }
+  *, *::before, *::after { transition-duration: 0.01ms !important; }
 }
-/* roti slice edges: a haldi ring when the keyboard is on one */
-.roti-edge:focus-visible { outline: none; }
-.roti-edge:focus-visible circle:last-child { stroke: var(--haldi); stroke-width: 3.5; }

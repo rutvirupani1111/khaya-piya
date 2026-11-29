@@ -46,13 +46,13 @@ export function splitExpense(
   total: number,
   picked: { id: string; seat: number; weight?: number; amount?: number }[],
   mode: SplitMode,
-): { shares: LedgerShare[]; error: string | null } {
-  if (!picked.length) return { shares: [], error: "Kiske liye? Kam se kam ek naam chuno." };
-  if (!Number.isInteger(total) || total <= 0) return { shares: [], error: "Rakam likho." };
+): { shares: LedgerShare[]; error: "err.ledgerPick" | "err.ledgerAmount" | "err.ledgerShort" | "err.ledgerOver" | null; gap?: number } {
+  if (!picked.length) return { shares: [], error: "err.ledgerPick" };
+  if (!Number.isInteger(total) || total <= 0) return { shares: [], error: "err.ledgerAmount" };
   if (mode === "exact") {
     const shares = picked.map((p) => ({ personId: p.id, owed: Math.max(0, Math.trunc(p.amount ?? 0)) }));
     const sum = shares.reduce((a, s) => a + s.owed, 0);
-    if (sum !== total) return { shares, error: sum < total ? `₹${((total - sum) / 100).toFixed(2)} abhi kisi pe nahi` : `₹${((sum - total) / 100).toFixed(2)} zyada likha hai` };
+    if (sum !== total) return { shares, error: sum < total ? "err.ledgerShort" : "err.ledgerOver", gap: Math.abs(total - sum) };
     return { shares: shares.filter((s) => s.owed > 0), error: null };
   }
   const weights = picked.map((p) => (mode === "shares" ? Math.max(1, Math.min(12, Math.trunc(p.weight ?? 1))) : 1));

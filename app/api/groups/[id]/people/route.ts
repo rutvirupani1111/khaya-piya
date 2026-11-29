@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { upsertPeople } from "@/lib/db/tenant";
 import { body, needUser } from "@/lib/server/api";
-import { fail, json, VPA_RX } from "@/lib/server/security";
+import { fail, failK, json, VPA_RX } from "@/lib/server/security";
 
 export const runtime = "nodejs";
 const Body = z.object({
@@ -14,10 +14,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (u instanceof Response) return u;
   const b = await body(req, (v) => Body.parse(v));
   if (b instanceof Response) return b;
-  if (b.people.some((p) => p.vpa && !VPA_RX.test(p.vpa))) return fail("UPI ID sahi nahi lag raha. Jaise: naam@okicici");
+  if (b.people.some((p) => p.vpa && !VPA_RX.test(p.vpa))) return failK("err.vpa");
   const r = await upsertPeople(u.id, (await ctx.params).id, b.people.map((p) => ({ id: p.id, name: p.name, vpa: p.vpa || null })));
-  if (!r) return fail("Ye khata nahi mila.", 404);
+  if (!r) return failK("err.groupNotFound", 404);
   // someone who joined with their own account is the only one who changes their name or UPI ID
-  if (r.refused.length) return json({ error: `${r.refused.join(", ")} khud apna naam aur UPI ID badlega, apne khate se.`, people: r.people }, 403);
+  if (r.refused.length) return json({ error: `${r.refused.join(", ")}: they change their own name and UPI ID from their own account.`, code: "khata.lockedPerson", names: r.refused, people: r.people }, 403);
   return json({ people: r.people });
 }

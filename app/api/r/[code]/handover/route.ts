@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { sql } from "@/lib/db";
 import { loadRoom } from "@/lib/server/room";
-import { badOrigin, fail, hostCookie, json, limited, sha256, token, tooMany } from "@/lib/server/security";
+import { badOrigin, fail, failK, hostCookie, json, limited, sha256, token, tooMany } from "@/lib/server/security";
 
 export const runtime = "nodejs";
 const CODE = /^[0-9A-HJKMNP-TV-Z]{7}$/;
@@ -14,12 +14,12 @@ const CODE = /^[0-9A-HJKMNP-TV-Z]{7}$/;
 export async function POST(req: NextRequest, ctx: { params: Promise<{ code: string }> }) {
   if (badOrigin(req)) return fail("bad_origin", 403);
   const code = (await ctx.params).code.toUpperCase();
-  if (!CODE.test(code)) return fail("Ye room nahi mila.", 404);
+  if (!CODE.test(code)) return failK("err.roomNotFound", 404);
   const room = await loadRoom(null, code);
-  if (!room) return fail("Ye room nahi mila.", 404);
+  if (!room) return failK("err.roomNotFound", 404);
   const hostTok = req.cookies.get(hostCookie(code))?.value;
-  if (!hostTok || sha256(hostTok).toString("hex") !== room.host_token_hash) return fail("Ye sirf galla wala phone kar sakta hai.", 403);
-  if (room.status === "closed") return fail("Room band ho chuka hai.");
+  if (!hostTok || sha256(hostTok).toString("hex") !== room.host_token_hash) return failK("err.hostOnly", 403);
+  if (room.status === "closed") return failK("err.roomClosed");
   const wait = await limited(`handover:${code}`, 10, 3600);
   if (wait) return tooMany(wait);
   const key = token(24);

@@ -4,7 +4,7 @@ import { loadRoom } from "@/lib/server/room";
 // The link preview a friend sees in WhatsApp: a thermal receipt on the chalkboard.
 // It never shows per-person amounts or the UPI ID, only the restaurant, who paid and how many items.
 export const runtime = "nodejs";
-export const alt = "KhayaPiya: bill ka hisaab, tera hissa dekh";
+export const alt = "KhayaPiya: see your share of the bill";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -27,24 +27,25 @@ export default async function Image({ params }: { params: Promise<{ code: string
   const s = room && room.snapshot.status !== "closed" ? room.snapshot : null;
   const live = s !== null;
   const restaurant = s ? clean(s.restaurant || "Bill", 30).toUpperCase() : "KHAYAPIYA";
-  // the payee's own name, never the draft's placeholder seat "Main"
+  // the payee's own name, never the draft's placeholder seat ("You", or "Main" in older bills)
   const seat = s?.members.find((m) => m.id === s.hostMemberId)?.name ?? "";
-  const host = s ? clean(s.payeeName?.trim() || (/^main$/i.test(seat.trim()) ? "" : seat) || "Host", 22) : "";
+  const host = s ? clean(s.payeeName?.trim() || (/^(main|you)$/i.test(seat.trim()) ? "" : seat) || "Your friend", 22) : "";
   const count = s ? s.items.length : 0;
-  const line = live ? `${host} ne bill bhara. Tera hissa dekh.` : "Bill ka hisaab, ek paisa idhar udhar nahi.";
-  const foot = live ? `${count} ${count === 1 ? "cheez" : "cheezein"}` : "khaya-piya.vercel.app";
+  const line = live ? `${host} paid. See your share and pay by UPI.` : "Split the bill. Everyone pays their share by UPI.";
+  const foot = live ? `${count} ${count === 1 ? "item" : "items"}` : "khaya-piya.vercel.app";
   const room7 = live ? `ROOM ${code.slice(0, 3)} ${code.slice(3)}` : "";
+  const stamp = s?.isDemo ? "SAMPLE BILL" : "UPI";
 
-  const [rozha, kalam] = await Promise.all([
-    font("Rozha+One", `KhayaPiya${restaurant}UPI`),
-    font("Kalam:wght@700", `bill baanto, UPI se bhejo, khata saaf${line}${foot}${room7}0123456789`),
+  const [rozha, mukta] = await Promise.all([
+    font("Rozha+One", `KhayaPiya${restaurant}${stamp}`),
+    font("Mukta:wght@600", `Split the bill, pay by UPI, to the paisa.${line}${foot}${room7}0123456789`),
   ]);
   const fonts = [
     ...(rozha ? [{ name: "Rozha", data: rozha, weight: 400 as const, style: "normal" as const }] : []),
-    ...(kalam ? [{ name: "Kalam", data: kalam, weight: 700 as const, style: "normal" as const }] : []),
+    ...(mukta ? [{ name: "Mukta", data: mukta, weight: 600 as const, style: "normal" as const }] : []),
   ];
   const display = rozha ? "Rozha" : "serif";
-  const hand = kalam ? "Kalam" : "sans-serif";
+  const hand = mukta ? "Mukta" : "sans-serif";
 
   return new ImageResponse(
     (
@@ -52,9 +53,9 @@ export default async function Image({ params }: { params: Promise<{ code: string
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 120, background: "linear-gradient(180deg, #8a5a34, #5b3b22)", display: "flex" }} />
         <div style={{ position: "absolute", left: 60, top: 50, display: "flex", color: "#F4B400", fontSize: 64, fontFamily: display }}>KhayaPiya</div>
         <div style={{ position: "absolute", left: 62, top: 140, display: "flex", flexDirection: "column", color: "#f1ecdf", fontSize: 30, lineHeight: 1.3, opacity: 0.85, fontFamily: hand }}>
-          <span>bill baanto,</span>
-          <span>UPI se bhejo,</span>
-          <span>khata saaf</span>
+          <span>Split the bill,</span>
+          <span>pay by UPI,</span>
+          <span>to the paisa.</span>
         </div>
         <div
           style={{
@@ -74,7 +75,7 @@ export default async function Image({ params }: { params: Promise<{ code: string
         >
           {/* the UPI stamp sits up on the chit's corner, clear of the room code */}
           <div style={{ position: "absolute", right: -22, top: -26, display: "flex", padding: "2px 16px", border: "5px solid #a61e1e", color: "#a61e1e", background: "rgba(246,238,217,.9)", fontSize: 34, fontFamily: display, borderRadius: 10, transform: "rotate(9deg)", opacity: 0.9 }}>
-            UPI
+            {stamp}
           </div>
           <div style={{ display: "flex", justifyContent: "center", fontSize: 34, letterSpacing: 2, fontFamily: display }}>{restaurant}</div>
           <div style={{ display: "flex", marginTop: 16, borderTop: "3px dashed rgba(27,26,23,.35)" }} />

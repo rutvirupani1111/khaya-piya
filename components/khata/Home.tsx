@@ -12,7 +12,7 @@ import { Bookmark, StepIcon, Tiffin, tiffinInk } from "./art";
 const snap = { type: "spring", stiffness: 520, damping: 34 } as const;
 const soft = { type: "spring", stiffness: 380, damping: 38 } as const;
 export type GroupKind = "flat" | "lunch" | "trip" | "other";
-export const KIND_LABEL: Record<GroupKind, string> = { flat: "Flat", lunch: "Lunch gang", trip: "Trip", other: "Aur kuch" };
+export const KINDS: GroupKind[] = ["flat", "lunch", "trip", "other"];
 
 export interface GroupCard { id: string; name: string; kind: GroupKind; role: "owner" | "editor"; people: number; entries: number; myNet: number | null; lastAt: string | null; pending?: boolean }
 interface HistRoom { code: string; restaurant: string; createdAt: string; status: string; total: number; dishes: string; demo: boolean }
@@ -49,7 +49,7 @@ export function KhataHome({ user, groups: initial, history: firstHistory }: { us
                   {/* jute string and a paper tag */}
                   <span className="kot -mt-1 w-full -rotate-2 rounded-sm px-2 py-1 text-center shadow-md">
                     <span className="hand block truncate text-lg font-bold leading-tight">{g.name}</span>
-                    <span className="block text-[11px] opacity-70">{KIND_LABEL[g.kind]} · {g.people} {t("khata.ppl")}</span>
+                    <span className="block text-[11px] opacity-70">{t(`khata.kind.${g.kind}`)} · {g.people} {t("khata.ppl")}</span>
                     {g.myNet != null && g.myNet !== 0 && (
                       <span className={`block text-sm font-semibold leading-tight ${g.myNet > 0 ? "text-[#1D6B3E]" : "text-[#A61E1E]"}`}>
                         <Money p={g.myNet} sign />
@@ -126,7 +126,7 @@ function Profile({ user }: { user: { name: string; vpa: string | null } }) {
     setMsg("");
     try {
       await api("/api/me", "PATCH", { name: name.trim() || undefined, vpa: vpa.trim() || null });
-      setMsg("Likh liya.");
+      setMsg(t("khata.savedMsg"));
       router.refresh();
     } catch (e) {
       setMsg((e as Error).message);
@@ -146,9 +146,9 @@ function Profile({ user }: { user: { name: string; vpa: string | null } }) {
               <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} className="tap hand mt-1 w-full border-b-2 border-[#1B1A17] bg-transparent text-xl outline-none" />
             </label>
             <label className="mt-2 block text-sm font-semibold">{t("room.vpa")}
-              <input value={vpa} onChange={(e) => setVpa(e.target.value.trim())} placeholder="naam@okicici" className="tap mono mt-1 w-full border-b-2 border-[#1B1A17] bg-transparent text-sm outline-none" />
+              <input value={vpa} onChange={(e) => setVpa(e.target.value.trim())} placeholder={t("room.vpaPh")} className="tap mono mt-1 w-full border-b-2 border-[#1B1A17] bg-transparent text-sm outline-none" />
             </label>
-            <p className="mt-1 text-xs leading-snug opacity-75">UPI ID ho to dost seedha tujhe bhej payenge.</p>
+            <p className="mt-1 text-xs leading-snug opacity-75">{t("khata.vpaHint")}</p>
             {msg && <p role="status" className="mt-1 text-sm">{msg}</p>}
             <div className="mt-3 flex gap-2">
               <button type="button" onClick={save} className="tap press flex-1 rounded-md bg-[var(--chutney-deep)] font-semibold text-white">{t("khata.save")}</button>
@@ -278,16 +278,16 @@ function NewTiffin({ n, onClose, onPending, onFailed }: { n: number; onClose: ()
           </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2 pl-[60px]">
-          {(Object.keys(KIND_LABEL) as GroupKind[]).map((k) => (
-            <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`tap press rounded-full border-2 px-3 text-sm font-semibold ${kind === k ? "border-[var(--stamp-red-deep)] bg-[var(--stamp-red-deep)] text-[#F6EED9]" : "border-[#1B1A17]"}`}>{KIND_LABEL[k]}</button>
+          {KINDS.map((k) => (
+            <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`tap press rounded-full border-2 px-3 text-sm font-semibold ${kind === k ? "border-[var(--stamp-red-deep)] bg-[var(--stamp-red-deep)] text-[#F6EED9]" : "border-[#1B1A17]"}`}>{t(`khata.kind.${k}`)}</button>
           ))}
         </div>
         <p className="ledger-row mt-3 pl-[60px] text-sm font-semibold">{t("khata.whoElse")}</p>
         <ul className="pl-[60px]">
           {people.map((p, i) => (
             <li key={i} className="flex gap-2">
-              <input value={p.name} maxLength={24} placeholder={`Dost ${i + 1}`} aria-label={`Dost ${i + 1} ka naam`} onChange={(e) => setPeople((x) => x.map((y, k) => (k === i ? { ...y, name: e.target.value } : y)))} onKeyDown={(e) => { if (e.key === "Enter" && p.name.trim() && i === people.length - 1 && people.length < 19) setPeople((x) => [...x, { name: "", vpa: "" }]); }} className="tap hand h-10 min-w-0 flex-1 border-b border-[#1B1A1760] bg-transparent text-xl outline-none" />
-              <input value={p.vpa} placeholder="UPI (optional)" aria-label={`Dost ${i + 1} ka UPI ID`} onChange={(e) => setPeople((x) => x.map((y, k) => (k === i ? { ...y, vpa: e.target.value } : y)))} className="tap mono h-10 w-32 border-b border-[#1B1A1760] bg-transparent text-xs outline-none" />
+              <input value={p.name} maxLength={24} placeholder={t("khata.friendN", { n: i + 1 })} aria-label={t("khata.friendNName", { n: i + 1 })} onChange={(e) => setPeople((x) => x.map((y, k) => (k === i ? { ...y, name: e.target.value } : y)))} onKeyDown={(e) => { if (e.key === "Enter" && p.name.trim() && i === people.length - 1 && people.length < 19) setPeople((x) => [...x, { name: "", vpa: "" }]); }} className="tap hand h-10 min-w-0 flex-1 border-b border-[#1B1A1760] bg-transparent text-xl outline-none" />
+              <input value={p.vpa} placeholder={t("khata.upiOptional")} aria-label={t("khata.friendNVpa", { n: i + 1 })} onChange={(e) => setPeople((x) => x.map((y, k) => (k === i ? { ...y, vpa: e.target.value } : y)))} className="tap mono h-10 w-32 border-b border-[#1B1A1760] bg-transparent text-xs outline-none" />
             </li>
           ))}
         </ul>

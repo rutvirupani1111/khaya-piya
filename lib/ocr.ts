@@ -26,6 +26,8 @@ type TLog = { status: string; progress: number };
 type TesseractNS = { createWorker: (langs: string, oem: number, o: { logger: (m: TLog) => void }) => Promise<TWorker> };
 
 const SRC = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+/** The exact bytes of that file: a changed copy on the CDN is refused instead of run. */
+const SRI = "sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F";
 
 function loadScript(): Promise<TesseractNS> {
   const w = window as unknown as { Tesseract?: TesseractNS };
@@ -33,6 +35,8 @@ function loadScript(): Promise<TesseractNS> {
   return new Promise((res, rej) => {
     const s = document.createElement("script");
     s.src = SRC;
+    s.integrity = SRI;
+    s.crossOrigin = "anonymous";
     s.async = true;
     s.onload = () => (w.Tesseract ? res(w.Tesseract) : rej(new Error("ocr")));
     s.onerror = () => rej(new Error("ocr"));

@@ -5,7 +5,7 @@ import { getGroup } from "@/lib/db/tenant";
 import { currentUser } from "@/lib/server/auth";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "KhayaPiya: khata", robots: { index: false } };
+export const metadata: Metadata = { title: "Group · KhayaPiya", robots: { index: false } };
 
 export default async function Page({ params }: { params: Promise<{ groupId: string }> }) {
   const { groupId } = await params;

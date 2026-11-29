@@ -30,13 +30,13 @@ export function OrderPad({ next = "/khata", compact = false }: { next?: string; 
   };
   const explain = (e: unknown) => {
     const n = (e as { name?: string })?.name;
-    if (n === "NotAllowedError" || n === "AbortError") return "Ruk gaya. Jab taiyaar ho, phir dabao.";
-    if (n === "InvalidStateError") return "Is phone pe passkey pehle se hai. 'Wapas aaye?' se andar aao.";
+    if (n === "NotAllowedError" || n === "AbortError") return t("login.stopped");
+    if (n === "InvalidStateError") return t("login.exists");
     if (e instanceof ApiError) return e.message;
-    return "Passkey nahi chala. Ek baar phir try karo.";
+    return t("login.failed");
   };
   const create = async () => {
-    if (!name.trim()) return setErr("Pehle apna naam likho.");
+    if (!name.trim()) return setErr(t("err.needName"));
     setBusy(true);
     setErr("");
     try {
@@ -71,8 +71,6 @@ export function OrderPad({ next = "/khata", compact = false }: { next?: string; 
         <div className="-mx-4 bg-[#e7e2d4] px-2 pt-1"><Spiral /></div>
         <div className="flex h-[34px] items-end justify-between pb-0.5">
           <p className="display text-2xl text-[var(--stamp-red-deep)]">{t("login.title")}</p>
-          {/* the pad's serial is today's date in India, so the server and the phone print the same number */}
-          <p className="mono text-xs opacity-70" suppressHydrationWarning>No. {new Intl.DateTimeFormat("en-IN", { day: "2-digit", timeZone: "Asia/Kolkata" }).format(new Date())}07</p>
         </div>
         {/* below the red band the pad is ruled every 36 px; tabs, labels, fields and notes each take whole bands */}
         <div role="tablist" className="mt-[3px] grid grid-cols-2 gap-2">
@@ -86,16 +84,16 @@ export function OrderPad({ next = "/khata", compact = false }: { next?: string; 
           <m.div key={tab} initial={{ opacity: 0, x: tab === "new" ? -16 : 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
             {tab === "new" ? (
               <div className="mt-7">
-                <label htmlFor="kp-name" className="block text-sm font-semibold leading-9">{t("login.name")}</label>
-                <input id="kp-name" value={name} maxLength={40} autoComplete="nickname" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && create()} className="hand block h-9 w-full leading-8 border-b-2 border-[#1B1A17] bg-transparent text-2xl outline-none" />
-                <button type="button" disabled={busy || !ok} onClick={create} className="tap press mt-9 flex w-full items-center justify-center gap-2 rounded-md bg-[var(--stamp-red-deep)] text-lg font-semibold text-[#F6EED9] disabled:opacity-50">
+                <label htmlFor="kp-name" className="block font-semibold">{t("login.name")}</label>
+                <input id="kp-name" value={name} maxLength={40} autoComplete="nickname" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && create()} className="field mt-1 block h-12 w-full text-[#1B1A17] border-b-2 border-[#1B1A17] bg-transparent text-2xl outline-none" />
+                <button type="button" disabled={busy || !ok} onClick={create} className="tap press mt-6 flex w-full items-center justify-center gap-2 rounded-md bg-[var(--stamp-red-deep)] text-lg font-semibold text-[#F6EED9] disabled:opacity-50">
                   <Thumb /> {busy ? "..." : t("login.create")}
                 </button>
               </div>
             ) : (
               <div className="mt-7">
-                <p className="hand text-lg leading-9">Isi phone pe jo passkey banaya tha, wahi kaam karega.</p>
-                <button type="button" disabled={busy || !ok} onClick={signin} className="tap press mt-9 flex w-full items-center justify-center gap-2 rounded-md bg-[#1B1A17] text-lg font-semibold text-[#F6EED9] disabled:opacity-50">
+                <p className="text-lg leading-snug">{t("login.samePhone")}</p>
+                <button type="button" disabled={busy || !ok} onClick={signin} className="tap press mt-6 flex w-full items-center justify-center gap-2 rounded-md bg-[#1B1A17] text-lg font-semibold text-[#F6EED9] disabled:opacity-50">
                   <Thumb /> {busy ? "..." : t("login.signin")}
                 </button>
               </div>
@@ -103,15 +101,15 @@ export function OrderPad({ next = "/khata", compact = false }: { next?: string; 
           </m.div>
         </AnimatePresence>
         <div className="mt-7">
-          {!ok && <p role="alert" className="text-sm font-semibold leading-9 text-[var(--stamp-red-deep)]">Ye browser passkey nahi jaanta. Chrome ya Safari ka naya version try karo.</p>}
-          {err && <p role="alert" className="text-sm font-semibold leading-9 text-[var(--stamp-red-deep)]">{err}</p>}
-          <p className="text-sm leading-9">{t("login.what")}</p>
-          {!compact && <p className="text-sm leading-9 opacity-75">{t("login.why")}</p>}
+          {!ok && <p role="alert" className="mb-2 text-sm font-semibold leading-snug text-[var(--stamp-red-deep)]">{t("login.noSupport")}</p>}
+          {err && <p role="alert" className="mb-2 text-sm font-semibold leading-snug text-[var(--stamp-red-deep)]">{err}</p>}
+          <p className="text-sm leading-snug">{t("login.what")}</p>
+          {!compact && <p className="mt-2 text-sm leading-snug opacity-75">{t("login.why")}</p>}
         </div>
         <AnimatePresence>
           {stamped && (
             <m.span initial={{ scale: 1.8, opacity: 0, rotate: -14 }} animate={{ scale: 1, opacity: 0.9, rotate: -8 }} transition={snap} className="display pointer-events-none absolute right-5 top-24 rounded-md border-[3px] border-[var(--chutney-deep)] px-3 text-2xl uppercase text-[var(--chutney-deep)]">
-              Andar
+              ✓
             </m.span>
           )}
         </AnimatePresence>

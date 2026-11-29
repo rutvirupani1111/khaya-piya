@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { deviceToken, runOps, toSnapshot } from "@/lib/server/room";
-import { badOrigin, fail, hostCookie, limited, readJson, sha256, tooMany } from "@/lib/server/security";
+import { badOrigin, fail, failK, hostCookie, limited, readJson, sha256, tooMany } from "@/lib/server/security";
 import type { Op } from "@/lib/room/ops";
 
 export const runtime = "nodejs";
@@ -23,6 +23,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ code: stri
   const wait = await limited(`ops:${code}:${sha256(dev.tok).toString("hex")}`, 120, 60);
   if (wait) return tooMany(wait);
   const r = await runOps(code, body.ops as unknown as Op[], req.cookies.get(hostCookie(code))?.value, dev.tok);
-  if (!r) return fail("Ye room nahi mila.", 404);
+  if (!r) return failK("err.roomNotFound", 404);
   return NextResponse.json({ version: r.version, snapshot: toSnapshot(r.room, r.actor), rejected: r.rejected }, { headers: { "Cache-Control": "no-store" } });
 }

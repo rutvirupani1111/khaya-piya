@@ -1,4 +1,4 @@
-import { Table } from "@/components/Studio";
+import { Table } from "@/components/studio/Table";
 
 export default async function Page({ params }: { params: Promise<{ localId: string }> }) {
   const { localId } = await params;

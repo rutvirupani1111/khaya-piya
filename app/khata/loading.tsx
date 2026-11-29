@@ -1,7 +1,7 @@
 // Shaped like the shelf and the ledger, at their final sizes. No spinner.
 export default function Loading() {
   return (
-    <main className="mx-auto min-h-dvh max-w-xl px-4 pt-4" aria-busy="true" aria-label="Khata khul raha hai">
+    <main className="mx-auto min-h-dvh max-w-xl px-4 pt-4" aria-busy="true" aria-label="Loading">
       <div className="ph-light h-11 w-24" />
       <div className="ph-light mt-3 h-12 w-40" />
       <div className="mt-6 flex gap-3 px-1">

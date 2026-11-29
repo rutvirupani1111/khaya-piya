@@ -1,6 +1,6 @@
-import { Counter } from "@/components/Studio";
+import { Counter } from "@/components/studio/Counter";
 
-/** The Counter. Gemini is offered for hard bills only when the server holds a key; the phone learns yes or no, never the key. */
+/** Step 1 on a fresh bill. Gemini is offered for hard bills only when the server holds a key; the phone learns yes or no, never the key. */
 export default function Page() {
-  return <Counter reader={!!process.env.GEMINI_API_KEY} />;
+  return <Counter mode="new" reader={!!process.env.GEMINI_API_KEY} />;
 }

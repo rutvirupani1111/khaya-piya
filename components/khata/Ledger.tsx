@@ -15,7 +15,7 @@ import { Money, Pattern } from "../art";
 import { usePrefs } from "../Prefs";
 import { useSheet } from "../useSheet";
 import { Bookmark, Tiffin, tiffinInk } from "./art";
-import { KIND_LABEL } from "./Home";
+
 
 const snap = { type: "spring", stiffness: 520, damping: 34 } as const;
 const soft = { type: "spring", stiffness: 380, damping: 38 } as const;
@@ -144,10 +144,10 @@ export function Ledger({ initial }: { initial: GroupFull }) {
   };
 
   const settle = (tr: { from: string; to: string; amount: number }) => {
-    const { row, saved } = add({ kind: "settlement", payerId: tr.from, description: "Hisaab barabar", total: tr.amount, shares: [{ personId: tr.to, owed: tr.amount }] });
+    const { row, saved } = add({ kind: "settlement", payerId: tr.from, description: t("khata.settled"), total: tr.amount, shares: [{ personId: tr.to, owed: tr.amount }] });
     setToast({
       key: Date.now(),
-      text: `${nameOf(tr.from)} ne ${nameOf(tr.to)} ko ₹${amountParam(tr.amount)} diye`,
+      text: t("khata.paidTo", { from: nameOf(tr.from), to: nameOf(tr.to), amount: `₹${amountParam(tr.amount)}` }),
       // a settlement tapped by mistake was written by this phone, so it can simply be erased
       undo: async () => {
         setToast(null);
@@ -205,7 +205,7 @@ export function Ledger({ initial }: { initial: GroupFull }) {
   const tiers = g.kind === "trip" ? 2 : g.kind === "lunch" ? 4 : 3;
 
   return (
-    <main className="mx-auto min-h-dvh max-w-xl px-4 pb-32 pt-4">
+    <main className="mx-auto min-h-dvh max-w-xl px-4 pb-44 pt-4">
       <header className="flex items-center justify-between">
         <Link href="/khata" className="tap press inline-flex items-center gap-1 text-sm font-semibold">
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
@@ -223,7 +223,7 @@ export function Ledger({ initial }: { initial: GroupFull }) {
         </m.div>
         <div className="min-w-0 flex-1 pb-1">
           <Title name={g.name} onSave={rename} />
-          <p className="text-sm opacity-80">{KIND_LABEL[g.kind]} · {people.length} {t("khata.ppl")} · {g.role === "owner" ? t("khata.mine") : t("khata.sharedIn")}</p>
+          <p className="text-sm opacity-80">{t(`khata.kind.${g.kind}`)} · {people.length} {t("khata.ppl")} · {g.role === "owner" ? t("khata.mine") : t("khata.sharedIn")}</p>
         </div>
       </section>
 
@@ -242,10 +242,10 @@ export function Ledger({ initial }: { initial: GroupFull }) {
           <AnimatePresence mode="wait" initial={false}>
             {allEven ? (
               <m.div key="even" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="relative pl-[60px] pr-3">
-                <p className="hand ledger-row text-xl">{live.length ? t("khata.allEven") : t("khata.emptyBook")}</p>
+                <p className="ledger-row text-xl">{live.length ? t("khata.allEven") : t("khata.nothingYet")}</p>
                 {live.length > 0 && (
                   <m.span initial={{ scale: 1.8, opacity: 0, rotate: -16 }} animate={{ scale: 1, opacity: 0.85, rotate: -8 }} transition={{ ...snap, delay: calm ? 0 : 0.5 }} className="display mt-1 inline-block rounded-md border-[3px] px-3 text-2xl uppercase" style={{ color: PLUS, borderColor: PLUS }}>
-                    Barabar
+                    {t("khata.even")}
                   </m.span>
                 )}
               </m.div>
@@ -306,8 +306,8 @@ export function Ledger({ initial }: { initial: GroupFull }) {
           <h2 className="display ledger-row mt-4 pl-[60px] pr-3 text-2xl">{t("khata.entries")}</h2>
           {rows.length === 0 ? (
             <div className="pl-[60px] pr-3">
-              <p className="hand text-lg leading-8">{t("khata.emptyBook")}</p>
-              <EmptyPencil />
+              <p className="text-lg leading-8">{t("khata.emptyBook")}</p>
+              <button type="button" onClick={() => openSheet("expense")} className="btn btn-primary my-2">{t("khata.firstExpense")}</button>
             </div>
           ) : (
             <ul>
@@ -397,11 +397,12 @@ function YouPill({ t }: { t: (k: "khata.you") => string }) {
 
 function titleOf(r: Row, nameOf: (id: string) => string) {
   if (r.kind === "settlement") return `${nameOf(r.payerId)} → ${nameOf(r.shares[0]?.personId ?? "")}`;
-  return r.description || (r.kind === "bill" ? "Bill" : "Kharcha");
+  return r.description || (r.kind === "bill" ? "Bill" : "Expense");
 }
 
 /** The group name, written by hand; tap to correct it. */
 function Title({ name, onSave }: { name: string; onSave: (n: string) => void }) {
+  const { t } = usePrefs();
   const [edit, setEdit] = useState(false);
   const [v, setV] = useState(name);
   const ref = useRef<HTMLInputElement>(null);
@@ -422,7 +423,7 @@ function Title({ name, onSave }: { name: string; onSave: (n: string) => void }) 
     onSave(v.trim().slice(0, 40));
   };
   return edit ? (
-    <input ref={ref} value={v} maxLength={40} aria-label="Tiffin ka naam" onChange={(e) => setV(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { cancel.current = true; e.currentTarget.blur(); } }} className="display tap w-full border-b-2 border-current bg-transparent text-4xl outline-none" />
+    <input ref={ref} value={v} maxLength={40} aria-label={t("khata.groupRename")} onChange={(e) => setV(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { cancel.current = true; e.currentTarget.blur(); } }} className="display tap w-full border-b-2 border-current bg-transparent text-4xl outline-none" />
   ) : (
     <button type="button" onClick={() => setEdit(true)} className="display block max-w-full truncate text-left text-4xl leading-tight" aria-label={`${name}: naam badlo`}>
       {name}
@@ -439,16 +440,11 @@ function Thread({ i, from, to, me, amount, groupName, change, onDone }: { i: num
   const toMe = to.id === me;
   const fromMe = from.id === me;
   // who pays whom, in words, without guessing anyone's gender
-  const line =
-    lang === "en"
-      ? `${fromMe ? "You pay" : `${from.name} pays`} ${toMe ? "you" : to.name}`
-      : lang === "hi"
-        ? `${fromMe ? "तुझसे" : `${from.name} से`} ${toMe ? "तुझे" : `${to.name} को`}`
-        : `${fromMe ? "Tujhse" : `${from.name} se`} ${toMe ? "tujhe" : `${to.name} ko`}`;
+  const line = fromMe ? t("khata.youPay", { to: to.name }) : toMe ? t("khata.paysYou", { from: from.name }) : t("khata.pays", { from: from.name, to: to.name });
   // a WhatsApp nudge to whoever has to pay, with the UPI ID they should pay to
-  const remind = `https://wa.me/?text=${encodeURIComponent(`${from.name}, ${groupName} ka hisaab: ₹${amountParam(amount)} ${toMe ? "mujhe" : `${to.name} ko`} bhejna hai.${to.vpa ? ` UPI: ${to.vpa}` : ""} (KhayaPiya)`)}`;
+  const remind = `https://wa.me/?text=${encodeURIComponent(t("khata.remindText", { from: from.name, group: groupName, amount: `₹${amountParam(amount)}`, to: toMe ? t("khata.me") : to.name, upi: to.vpa ? ` UPI: ${to.vpa}` : "" }))}`;
   const ask = async () => {
-    const text = `${to.name}, ${groupName} ka hisaab: ${from.name} tujhe ₹${amountParam(amount)} bhejega. Apna UPI ID bhej de.`;
+    const text = t("khata.askVpaText", { to: to.name, group: groupName, from: from.name, amount: `₹${amountParam(amount)}` });
     try {
       await navigator.clipboard.writeText(text);
     } catch {}
@@ -520,7 +516,7 @@ function EntryRow({ r, nameOf, seatOf, open, onToggle, onStrike, onRestore, onPu
   const struck = !!r.deletedAt;
   const sub = struck
     ? `${t("khata.struckBy")}: ${r.deletedBy ?? "Kisi"} ne, ${fmtWhen(r.deletedAt!)}`
-    : r.kind === "settlement" ? "hisaab barabar" : r.kind === "bill" ? `${nameOf(r.payerId)} ne bill bhara · ${r.shares.length} log${r.roomCode ? ` · room ${r.roomCode}` : ""}` : `${nameOf(r.payerId)} ne diye · ${r.shares.length} log`;
+    : r.kind === "settlement" ? t("khata.settled") : r.kind === "bill" ? t("khata.billBy", { name: nameOf(r.payerId), n: r.shares.length }) : t("khata.paidN", { name: nameOf(r.payerId), n: r.shares.length });
   return (
     <m.li layout initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, height: 0 }} transition={soft} className="overflow-hidden">
       {/* only the struck line fades; its Wapas lao / mitao buttons stay at full strength */}
@@ -536,7 +532,7 @@ function EntryRow({ r, nameOf, seatOf, open, onToggle, onStrike, onRestore, onPu
         </span>
         <span className="ledger-row shrink-0 text-right">
           <Money p={r.total} className={`text-sm ${struck ? "line-through opacity-60" : r.kind === "settlement" ? "text-[#1D6B3E]" : ""}`} />
-          <span className="ml-1 inline-block size-2 rounded-full align-middle" title={r.state === "pending" ? "bhej raha hai" : r.state === "failed" ? "nahi gaya" : "saved"} style={{ background: r.state === "pending" ? "#999" : r.state === "failed" ? "#D62828" : "transparent" }} />
+          <span className="ml-1 inline-block size-2 rounded-full align-middle" title={r.state === "pending" ? t("sync.saving") : r.state === "failed" ? t("khata.notSent") : t("sync.saved")} style={{ background: r.state === "pending" ? "#999" : r.state === "failed" ? "#D62828" : "transparent" }} />
         </span>
       </button>
       <AnimatePresence initial={false}>
@@ -545,25 +541,25 @@ function EntryRow({ r, nameOf, seatOf, open, onToggle, onStrike, onRestore, onPu
             <ul className="text-sm">
               {r.shares.map((s) => (
                 <li key={s.personId} className="flex justify-between leading-7">
-                  <span className="hand text-base" style={{ color: paperInk(seatOf(s.personId)) }}>{nameOf(s.personId)} {r.kind === "settlement" ? "ko mila" : "ka hissa"}</span>
+                  <span className="hand text-base" style={{ color: paperInk(seatOf(s.personId)) }}>{r.kind === "settlement" ? t("khata.gotPaid", { name: nameOf(s.personId) }) : t("khata.shareOf", { name: nameOf(s.personId) })}</span>
                   <Money p={s.owed} />
                 </li>
               ))}
             </ul>
             {r.dishes && <p className="mt-1 text-xs opacity-70">{r.dishes}</p>}
             <div className="mt-1 flex flex-wrap gap-2 pb-2">
-              {r.state === "failed" && <button type="button" onClick={onRetry} className="tap press rounded-md bg-[#1B1A17] px-3 text-sm font-semibold text-[#F6EED9]">Phir bhejo</button>}
-              {!struck && r.state !== "pending" && <button type="button" onClick={onStrike} className="tap press rounded-md border-2 border-[#A61E1E] px-3 text-sm font-semibold text-[#A61E1E]">Kaat do</button>}
+              {r.state === "failed" && <button type="button" onClick={onRetry} className="tap press rounded-md bg-[#1B1A17] px-3 text-sm font-semibold text-[#F6EED9]">{t("khata.retry")}</button>}
+              {!struck && r.state !== "pending" && <button type="button" onClick={onStrike} className="tap press rounded-md border-2 border-[#A61E1E] px-3 text-sm font-semibold text-[#A61E1E]">{t("khata.strike")}</button>}
               {struck && r.canRestore && <button type="button" onClick={onRestore} className="tap press rounded-md bg-[#1D6B3E] px-3 text-sm font-semibold text-[#F6EED9]">{t("khata.restore")}</button>}
               {struck && r.canPurge && <button type="button" onClick={onPurge} className="tap press rounded-md border-2 border-dashed border-[#A61E1E] px-3 text-sm font-semibold text-[#A61E1E]">{t("khata.purge")}</button>}
-              {struck && !r.canRestore && <p className="text-xs leading-snug opacity-75">Wapas sirf likhne wala, kaatne wala ya group banane wala la sakta hai.</p>}
+              {struck && !r.canRestore && <p className="text-xs leading-snug opacity-75">{t("khata.restoreWho")}</p>}
             </div>
           </m.div>
         )}
       </AnimatePresence>
       {r.state === "failed" && !open && (
         <p className="pb-1 pl-[60px] text-xs font-semibold text-[#A61E1E]">
-          Nahi gaya. <button type="button" onClick={onRetry} className="tap underline">Phir bhejo</button>
+          {t("khata.notSent")} <button type="button" onClick={onRetry} className="tap underline">{t("khata.retry")}</button>
         </p>
       )}
     </m.li>
@@ -578,18 +574,6 @@ function ReceiptGlyph() {
   );
 }
 
-function EmptyPencil() {
-  return (
-    <svg width="120" height="40" viewBox="0 0 120 40" className="mt-1 opacity-70" aria-hidden="true">
-      <path d="M8 30q20-14 40-4t40-6" fill="none" stroke="#1B1A17" strokeWidth="1.5" strokeDasharray="3 4" strokeLinecap="round" />
-      <g transform="rotate(-24 100 20)">
-        <rect x="84" y="15" width="30" height="7" rx="1.5" fill="#F4B400" stroke="#1B1A17" strokeWidth="1.5" />
-        <path d="M84 15l-7 3.5 7 3.5z" fill="#e8c98a" stroke="#1B1A17" strokeWidth="1.5" strokeLinejoin="round" />
-        <rect x="110" y="15" width="4" height="7" fill="#D62828" stroke="#1B1A17" strokeWidth="1.5" />
-      </g>
-    </svg>
-  );
-}
 
 /** The last thread settled: the page lifts and turns over to a fresh ruled sheet (a fade in calm mode). */
 function PageTurn({ calm }: { calm: boolean }) {
@@ -627,7 +611,7 @@ function People({ people, me, changes, onEdit, onAdd, canAdd }: { people: Person
                   <span className="hand line-clamp-2 min-w-0 text-lg font-bold leading-tight [overflow-wrap:anywhere]" style={{ color: paperInk(p.seat) }}>{p.name}</span>
                   {p.id === me && <YouPill t={t} />}
                 </span>
-                <span className="mono block text-[10px] opacity-70 [overflow-wrap:anywhere]">{p.vpa ?? "UPI ID nahi"}{p.userId && p.id !== me ? " · khate mein" : ""}</span>
+                <span className="mono block text-[10px] opacity-70 [overflow-wrap:anywhere]">{p.vpa ?? t("khata.noVpa")}{p.userId && p.id !== me ? ` · ${t("khata.inGroup")}` : ""}</span>
                 {changes[p.id] && <VpaNote change={changes[p.id]} className="mt-0.5 text-xs" />}
               </span>
             </button>
@@ -673,7 +657,7 @@ function Invite({ gid, code, name, onCode, onError }: { gid: string; code: strin
       <p className="mono mt-2 rounded bg-[#00000010] px-2 py-2 text-xs [overflow-wrap:anywhere]">{origin ? link : `/g/${code}`}</p>
       <div className="mt-2 flex flex-wrap gap-2 text-sm font-semibold">
         <button type="button" onClick={copy} className="tap press rounded-md border border-current px-3">{copied ? t("khata.copied") : t("khata.copyLink")}</button>
-        <a href={`https://wa.me/?text=${encodeURIComponent(`${name} ke khate mein aa ja: ${link}`)}`} target="_blank" rel="noopener" className="tap press grid place-items-center rounded-md border border-current px-3">WhatsApp</a>
+        <a href={`https://wa.me/?text=${encodeURIComponent(t("khata.inviteText", { name, link }))}`} target="_blank" rel="noopener" className="tap press grid place-items-center rounded-md border border-current px-3">WhatsApp</a>
         <button type="button" disabled={busy} onClick={rotate} className="tap press rounded-md border border-current px-3 disabled:opacity-50" title="Purana link band ho jayega">{busy ? "..." : t("khata.newLink")}</button>
       </div>
     </section>
@@ -726,7 +710,7 @@ function ExpenseSheet({ people, me, onClose, onSave }: { people: Person[]; me: s
   const chosen = people.filter((p) => picked.includes(p.id));
   const split = splitExpense(total, chosen.map((p) => ({ id: p.id, seat: p.seat, weight: weights[p.id] ?? 1, amount: toPaise(exact[p.id] ?? "") ?? 0 })), mode);
   const shareOf = (id: string) => split.shares.find((s) => s.personId === id)?.owed ?? 0;
-  const problem = !total ? "Kitne diye? Rakam likho." : split.error;
+  const problem = !total ? t("khata.howMuchQ") : split.error ? t(split.error, { amount: `₹${((split.gap ?? 0) / 100).toFixed(2)}` }) : null;
   const save = () => {
     setTried(true);
     if (problem || !payer) return;
@@ -740,7 +724,7 @@ function ExpenseSheet({ people, me, onClose, onSave }: { people: Person[]; me: s
         <h2 className="display ledger-row pl-[60px] text-3xl">{t("khata.addExpense")}</h2>
         {/* every row is a whole number of the ledger's 32 px bands, so writing sits between the rules */}
         <label className="block pl-[60px] text-sm font-semibold leading-8">{t("khata.what")}
-          <input ref={first} data-autofocus value={desc} maxLength={80} placeholder="Kirana, bijli ka bill, cab..." onChange={(e) => setDesc(e.target.value)} className="hand block h-8 w-full border-b-2 border-[#1B1A17] bg-transparent text-xl leading-7 outline-none" />
+          <input ref={first} data-autofocus value={desc} maxLength={80} placeholder={t("khata.whatPh")} onChange={(e) => setDesc(e.target.value)} className="hand block h-8 w-full border-b-2 border-[#1B1A17] bg-transparent text-xl leading-7 outline-none" />
         </label>
         <label className="block pl-[60px] text-sm font-semibold leading-8">{t("khata.amount")}
           <span className="flex h-8 items-center gap-1 border-b-2 border-[#1B1A17]">
@@ -759,7 +743,7 @@ function ExpenseSheet({ people, me, onClose, onSave }: { people: Person[]; me: s
         </div>
 
         <p className="ledger-row pl-[60px] text-sm font-semibold">{t("khata.forWhom")}</p>
-        <div className="flex flex-wrap gap-x-2 pl-[60px]" role="tablist" aria-label="Kaise baante">
+        <div className="flex flex-wrap gap-x-2 pl-[60px]" role="tablist" aria-label={t("khata.howSplit")}>
           {(["equal", "shares", "exact"] as const).map((k) => (
             <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)} className={`tap press my-[10px] rounded-md border-b-4 bg-[#f7f0dc] px-3 text-sm font-bold ${mode === k ? "border-[#A61E1E] text-[#A61E1E]" : "border-transparent opacity-70"}`}>
               {k === "equal" ? t("khata.equal") : k === "shares" ? t("khata.shares") : t("khata.exact")}
@@ -777,15 +761,15 @@ function ExpenseSheet({ people, me, onClose, onSave }: { people: Person[]; me: s
                 </label>
                 {on && mode === "shares" && (
                   <span className="flex items-center gap-1">
-                    <button type="button" aria-label={`${p.name} ka hissa kam`} className="press grid size-7 place-items-center rounded border border-[#1B1A17] bg-[#f7f0dc]" onClick={() => setWeights((w) => ({ ...w, [p.id]: Math.max(1, (w[p.id] ?? 1) - 1) }))}>−</button>
+                    <button type="button" aria-label={t("khata.shareLess", { name: p.name })} className="press grid size-7 place-items-center rounded border border-[#1B1A17] bg-[#f7f0dc]" onClick={() => setWeights((w) => ({ ...w, [p.id]: Math.max(1, (w[p.id] ?? 1) - 1) }))}>−</button>
                     <span className="mono w-5 text-center">{weights[p.id] ?? 1}</span>
-                    <button type="button" aria-label={`${p.name} ka hissa zyada`} className="press grid size-7 place-items-center rounded border border-[#1B1A17] bg-[#f7f0dc]" onClick={() => setWeights((w) => ({ ...w, [p.id]: Math.min(12, (w[p.id] ?? 1) + 1) }))}>+</button>
+                    <button type="button" aria-label={t("khata.shareMore", { name: p.name })} className="press grid size-7 place-items-center rounded border border-[#1B1A17] bg-[#f7f0dc]" onClick={() => setWeights((w) => ({ ...w, [p.id]: Math.min(12, (w[p.id] ?? 1) + 1) }))}>+</button>
                   </span>
                 )}
                 {on && mode === "exact" ? (
                   <span className="flex items-center border-b border-[#1B1A17]">
                     <span className="rupee">₹</span>
-                    <input inputMode="decimal" aria-label={`${p.name} ki rakam`} value={exact[p.id] ?? ""} placeholder="0.00" onChange={(e) => setExact((x) => ({ ...x, [p.id]: e.target.value.replace(/[^\d.]/g, "").slice(0, 10) }))} className="mono h-7 w-20 bg-transparent text-right outline-none" />
+                    <input inputMode="decimal" aria-label={t("khata.amountOf", { name: p.name })} value={exact[p.id] ?? ""} placeholder="0.00" onChange={(e) => setExact((x) => ({ ...x, [p.id]: e.target.value.replace(/[^\d.]/g, "").slice(0, 10) }))} className="mono h-7 w-20 bg-transparent text-right outline-none" />
                   </span>
                 ) : (
                   on && <Money p={shareOf(p.id)} className="w-24 text-right text-sm" />
@@ -829,7 +813,7 @@ function PersonSheet({ person, locked, onClose, onSave }: { person: Person | nul
   const [busy, setBusy] = useState(false);
   const ref = useSheet<HTMLDivElement>(onClose);
   const save = async () => {
-    if (!name.trim()) return setErr("Naam likho.");
+    if (!name.trim()) return setErr(t("khata.needName"));
     setBusy(true);
     const e = await onSave({ id: person?.id, name: name.trim().slice(0, 24), vpa: vpa.trim() || null });
     setBusy(false);
@@ -844,9 +828,9 @@ function PersonSheet({ person, locked, onClose, onSave }: { person: Person | nul
           // they joined with their own passkey: their name and UPI ID are theirs to change
           <div>
             <p className="hand text-xl leading-9">{person.name}</p>
-            <p className="mono text-sm leading-9 [overflow-wrap:anywhere]">{person.vpa ?? "UPI ID nahi"}</p>
+            <p className="mono text-sm leading-9 [overflow-wrap:anywhere]">{person.vpa ?? t("khata.noVpa")}</p>
             <p className="text-sm leading-9">{person.name} {t("khata.lockedPerson")}</p>
-            <button type="button" data-autofocus onClick={onClose} className="tap press mt-3 w-full rounded-md bg-[#1B1A17] text-lg font-semibold text-[#F6EED9]">Theek hai</button>
+            <button type="button" data-autofocus onClick={onClose} className="tap press mt-3 w-full rounded-md bg-[#1B1A17] text-lg font-semibold text-[#F6EED9]">{t("khata.ok")}</button>
           </div>
         ) : (
           <>
@@ -856,10 +840,10 @@ function PersonSheet({ person, locked, onClose, onSave }: { person: Person | nul
             <label className="block text-sm font-semibold leading-9">UPI ID (optional)
               <input value={vpa} placeholder="naam@okicici" onChange={(e) => setVpa(e.target.value.trim())} onKeyDown={(e) => e.key === "Enter" && save()} className="tap mono block h-9 w-full border-b-2 border-[#1B1A17] bg-transparent text-sm leading-9 outline-none" />
             </label>
-            <p className="text-xs leading-9 opacity-70">UPI ID ho to hisaab barabar karte waqt seedha UPI app khulega.</p>
+            <p className="text-xs leading-9 opacity-70">{t("khata.vpaWhy")}</p>
             {err && <p role="alert" className="text-sm font-semibold leading-snug text-[#A61E1E]">{err}</p>}
             <div className="mt-3 flex gap-2">
-              <button type="button" onClick={onClose} className="tap press rounded-md border border-[#1B1A17] px-4 font-semibold">Abhi nahi</button>
+              <button type="button" onClick={onClose} className="tap press rounded-md border border-[#1B1A17] px-4 font-semibold">{t("khata.notNow")}</button>
               <button type="button" disabled={busy} onClick={save} className="tap press flex-1 rounded-md bg-[#1B1A17] text-lg font-semibold text-[#F6EED9] disabled:opacity-60">{busy ? "..." : "Likh do"}</button>
             </div>
           </>

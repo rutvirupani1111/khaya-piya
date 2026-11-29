@@ -159,19 +159,57 @@ function digitDistance(a: string, b: string): number {
   return row[b.length];
 }
 
-/** Quick Type: "[qty] name [rate|amount] [each]" per comma or new line. */
-export function parseQuick(text: string): { name: string; qty: number; amount: number; kind: Kind }[] {
-  const out: { name: string; qty: number; amount: number; kind: Kind }[] = [];
-  for (const part of normaliseDigits(text).split(/[,\n]/)) {
-    const s = part.trim();
-    if (!s) continue;
-    const m = s.match(/^(?:(\d{1,2})\s*[xX]?\s+)?(.+?)\s+(?:₹|rs\.?\s*)?(\d+(?:\.\d{1,2})?)\s*(each|ek|har)?$/i);
-    if (!m) continue;
+type QuickLine = { name: string; qty: number; amount: number; kind: Kind };
+
+const NUM = String.raw`(\d+(?:\.\d{1,2})?)`;
+const RS = String.raw`(?:₹|rs\.?|inr)?\s*`;
+/** "Garlic Naan 4 x 60": a name, then how many at what rate. */
+const NAME_QTY_RATE = new RegExp(String.raw`^(.+?)\s+(\d{1,2})\s*[xX×*]\s*${RS}${NUM}$`, "i");
+/** "3 x Chai 15", "2 naan 80", "Paneer tikka 320", "3 chai 15 each". With an "x" or "each" the number is the rate. */
+const QTY_NAME_AMOUNT = new RegExp(String.raw`^(?:(\d{1,2})\s*([xX×*])?\s+)?(.+?)\s*[-:=]?\s+${RS}${NUM}\s*(each|ek|har)?$`, "i");
+/** "Rs 250 paneer", "₹90 lassi": the amount first. */
+const AMOUNT_NAME = new RegExp(String.raw`^(?:₹|rs\.?|inr)\s*${NUM}\s+(.+)$`, "i");
+
+function quickLine(part: string): QuickLine | null {
+  const s = part.trim().replace(/\/-$/, "").replace(/\s+/g, " ");
+  if (!s) return null;
+  const done = (rawName: string, qty: number, amount: number): QuickLine | null => {
+    const name = rawName.replace(/[-:=]+$/, "").trim().slice(0, 60);
+    if (!name || !/\p{L}/u.test(name) || !Number.isFinite(amount) || amount <= 0) return null;
+    return { name, qty: Math.max(1, Math.min(99, qty)), amount, kind: classify(name) };
+  };
+  let m = s.match(NAME_QTY_RATE);
+  if (m) return done(m[1], Number(m[2]), Math.round(Number(m[3]) * 100) * Number(m[2]));
+  m = s.match(QTY_NAME_AMOUNT);
+  if (m) {
     const qty = m[1] ? Number(m[1]) : 1;
-    const num = Math.round(Number(m[3]) * 100);
-    const amount = m[4] ? num * qty : num;
-    const name = m[2].trim().slice(0, 60);
-    out.push({ name, qty, amount, kind: classify(name) });
+    const num = Math.round(Number(m[4]) * 100);
+    // an "x" after the count ("3 x chai 15") or "each" at the end means the number is the price of one
+    return done(m[3], qty, m[2] || m[5] ? num * qty : num);
   }
-  return out;
+  m = s.match(AMOUNT_NAME);
+  if (m) return done(m[2], 1, Math.round(Number(m[1]) * 100));
+  return null;
+}
+
+/**
+ * Quick Type, one dish per line or comma: "2 naan 80, 3 chai 15 each, Garlic Naan 4 x 60, Biryani 1,250".
+ * A comma inside a number ("1,250" or "1,25,000") is a thousands mark, never a new dish. Anything that cannot be
+ * read comes back in `unread`, so the screen can show it instead of dropping it.
+ */
+export function parseQuickAll(text: string): { lines: QuickLine[]; unread: string[] } {
+  const lines: QuickLine[] = [];
+  const unread: string[] = [];
+  const joined = normaliseDigits(text).replace(/(\d),(?=\d{3}(?!\d)|\d{2},\d)/g, "$1");
+  for (const part of joined.split(/[,\n;]/)) {
+    if (!part.trim()) continue;
+    const l = quickLine(part);
+    if (l) lines.push(l);
+    else unread.push(part.trim().slice(0, 60));
+  }
+  return { lines, unread };
+}
+
+export function parseQuick(text: string): QuickLine[] {
+  return parseQuickAll(text).lines;
 }

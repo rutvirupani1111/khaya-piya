@@ -19,7 +19,7 @@ export function Pattern({ seat, size = 18 }: { seat: number; size?: number }) {
       <circle cx="9" cy="9" r="8" fill={i.fill} />
       {i.pat === "dots" && [5, 9, 13].flatMap((x) => [6, 12].map((y) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.2" fill="#1B1A17" />))}
       {i.pat === "stripes" && <path d="M3 13 13 3M6 16 16 6M2 9 9 2" stroke="#F6EED9" strokeWidth="1.5" strokeLinecap="round" />}
-      {i.pat === "hatch" && <path d="M4 4l10 10M14 4 4 14" stroke="#1B1A17" strokeWidth="1.3" strokeLinecap="round" />}
+      {i.pat === "hatch" && <circle cx="9" cy="9" r="3.2" fill="#1B1A17" opacity=".6" />}
       {i.pat === "rings" && <circle cx="9" cy="9" r="4" fill="none" stroke="#F6EED9" strokeWidth="1.5" />}
       {i.pat === "zigzag" && <path d="M3 10l2.5-3 2.5 3 2.5-3 2.5 3 2.5-3" fill="none" stroke="#F6EED9" strokeWidth="1.5" strokeLinecap="round" />}
       {seat > 6 && <circle cx="9" cy="9" r="8" fill="none" stroke="#1B1A17" strokeWidth="1.2" strokeDasharray="2 1.5" />}

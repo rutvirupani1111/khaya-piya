@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { Room } from "@/components/Room";
 import { Money } from "@/components/art";
+import { rupees } from "@/lib/money";
 import { loadRoom, resolveActor, toSnapshot } from "@/lib/server/room";
+import { serverLang } from "@/lib/server/lang";
 import { DEV_COOKIE, hostCookie } from "@/lib/server/security";
 
 export const dynamic = "force-dynamic";
@@ -15,15 +17,21 @@ const roomFor = cache((code: string) => (/^[0-9A-HJKMNP-TV-Z]{7}$/.test(code) ? 
 export async function generateMetadata({ params }: { params: Promise<{ code: string }> }): Promise<Metadata> {
   const room = await roomFor((await params).code.toUpperCase()).catch(() => null);
   const s = room && room.snapshot.status !== "closed" ? room.snapshot : null;
-  const host = s ? s.payeeName?.trim() || s.members.find((m) => m.id === s.hostMemberId)?.name || "Host" : "";
-  // what WhatsApp prints under the preview card: who paid, and what to do, in the words the table uses
-  const description = s ? `${s.restaurant || "Bill"}: ${host} ne bill bhara. Apna hissa dekh aur UPI se bhej.` : "KhayaPiya: bill baanto, apna hissa dekho, UPI se bhejo.";
+  const host = s ? s.payeeName?.trim() || "your friend" : "";
+  const place = s?.restaurant || "the restaurant";
+  const total = s ? s.printedTotal : null;
+  // what WhatsApp prints under the link: who paid, what to do, and a plain "Sample bill" first on a demo
+  const description = s
+    ? `${s.isDemo ? "Sample bill, no real money. " : ""}${host} paid${total != null ? ` ₹${rupees(total)}` : ""} at ${place}. Open to see your share and pay by UPI.`
+    : "Split a restaurant bill with friends and pay your exact share by UPI.";
+  const title = s ? `${s.isDemo ? "Sample bill: " : ""}${s.restaurant || "Bill"} · KhayaPiya` : "KhayaPiya";
   return {
     robots: { index: false, follow: false },
     referrer: "no-referrer",
-    title: s ? `${s.restaurant || "Bill"} · KhayaPiya` : "KhayaPiya bill",
+    title,
     description,
-    openGraph: { title: s ? `${s.restaurant || "Bill"} ka hisaab` : "KhayaPiya", description },
+    openGraph: { title, description },
+    twitter: { card: "summary_large_image", title, description },
   };
 }
 
@@ -33,7 +41,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const room = await roomFor(code);
   if (!room) notFound();
   const c = await cookies();
-  // "Dost ke phone jaisa dekho": the host previews the folder exactly as a friend who has not joined sees it
+  const { t } = await serverLang();
+  // the host can preview the page exactly as a friend who has not joined sees it
   const preview = (await searchParams).as === "guest";
   const actor = preview ? { isHost: false, memberId: null } : await resolveActor(null, room, c.get(hostCookie(code))?.value, c.get(DEV_COOKIE)?.value || "none");
   const snap = toSnapshot(room, actor);
@@ -41,14 +50,13 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   return (
     <>
       <noscript>
-        <style>{`.kp-folder{display:none}`}</style>
         <main style={{ padding: 16, maxWidth: 560, margin: "0 auto" }}>
-          <h1 className="display" style={{ fontSize: 28 }}>{snap.restaurant || "Bill"}</h1>
+          <h1 style={{ fontSize: 26, fontWeight: 700 }}>{snap.restaurant || "KhayaPiya"}</h1>
           {!me && !preview && (
             <form method="post" action={`/api/r/${code}/form`}>
               <input type="hidden" name="action" value="join" />
-              <label>Tera naam? <input name="name" maxLength={24} required className="kot" style={{ minHeight: 44 }} /></label>
-              <button type="submit" style={{ minHeight: 44, marginLeft: 8 }}>Andar aao</button>
+              <label>{t("guest.yourName")} <input name="name" maxLength={24} required className="field" style={{ minHeight: 44 }} /></label>
+              <button type="submit" className="btn btn-primary" style={{ marginTop: 8 }}>{t("guest.join")}</button>
             </form>
           )}
           <ul>
@@ -56,13 +64,13 @@ export default async function Page({ params, searchParams }: { params: Promise<{
               const mine = snap.claims.some((cl) => cl.itemId === it.id && cl.memberId === me);
               return (
                 <li key={it.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 0" }}>
-                  <span className="mono">{it.name}</span>
+                  <span>{it.name}</span>
                   <Money p={it.amount} />
                   {me && (
                     <form method="post" action={`/api/r/${code}/form`}>
                       <input type="hidden" name="action" value={mine ? "unclaim" : "claim"} />
                       <input type="hidden" name="itemId" value={it.id} />
-                      <button type="submit" style={{ minHeight: 44 }}>{mine ? "Mera nahi" : "Maine khaya"}</button>
+                      <button type="submit" className="btn btn-secondary btn-sm">{mine ? "✓" : t("guest.whatHad")}</button>
                     </form>
                   )}
                 </li>
@@ -71,11 +79,13 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           </ul>
           {me && (
             <>
-              <p>Tera hissa: <Money p={snap.bill.perMember[me]?.total ?? 0} /></p>
-              <form method="post" action={`/api/r/${code}/form`}>
-                <input type="hidden" name="action" value="sent" />
-                <button type="submit" style={{ minHeight: 44 }}>Bhej diya</button>
-              </form>
+              <p>{t("guest.yourShare")} <Money p={snap.bill.perMember[me]?.total ?? 0} /></p>
+              {!snap.isDemo && (
+                <form method="post" action={`/api/r/${code}/form`}>
+                  <input type="hidden" name="action" value="sent" />
+                  <button type="submit" className="btn btn-primary">{t("pay.didSend")}</button>
+                </form>
+              )}
             </>
           )}
         </main>

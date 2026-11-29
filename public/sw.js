@@ -1,15 +1,15 @@
 // KhayaPiya service worker, hand-written (no build step).
-// - The Counter, Table and Shelf open offline: their pages are cached, and one /bill shell serves every draft id
+// - The bill pages (bill, who had what, taxes) open offline: their pages are cached, and one /bill shell serves every draft id
 //   (the page reads the id from the address bar and the draft from IndexedDB).
 // - Built JS, CSS and fonts are cache-first; they are content-hashed, so a cached copy is never stale.
 // - The OCR scripts and data from jsDelivr are cached after the first scan, so scanning works offline next time.
 // - A photo shared into the app (Android share sheet) is caught here and handed to the Counter. It never leaves the phone.
 // - API calls are never cached: room ops wait in the page's IndexedDB queue instead.
-const SHELL = "kp-shell-v3";
-const STATIC = "kp-static-v2";
+const SHELL = "kp-shell-v4";
+const STATIC = "kp-static-v3";
 const OCR = "kp-ocr-v1";
 const SHARE = "kp-share";
-const PAGES = ["/", "/demo", "/offline", "/bill/_", "/bill/_/masala"];
+const PAGES = ["/", "/demo", "/offline", "/bill/_", "/bill/_/edit", "/bill/_/charges"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -51,7 +51,8 @@ async function cacheFirst(req, name) {
 }
 
 function shellFor(path) {
-  if (/^\/bill\/[^/]+\/masala\/?$/.test(path)) return "/bill/_/masala";
+  if (/^\/bill\/[^/]+\/(charges|masala)\/?$/.test(path)) return "/bill/_/charges";
+  if (/^\/bill\/[^/]+\/edit\/?$/.test(path)) return "/bill/_/edit";
   if (/^\/bill\/[^/]+\/?$/.test(path)) return "/bill/_";
   if (path === "/demo") return "/demo";
   if (path === "/" || path === "") return "/";

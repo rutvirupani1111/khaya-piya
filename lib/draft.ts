@@ -2,7 +2,7 @@
 // Local bill draft, kept in IndexedDB on this phone until the room opens.
 import type { Charge, Claim, Item, Member } from "./money";
 
-/** A seat on this phone's draft. personId is set when the seat came from a Khata tiffin. */
+/** A seat on this phone's draft. personId is set when the seat came from a group. */
 export type DraftMember = Member & { personId?: string | null };
 
 export interface Draft {
@@ -15,7 +15,7 @@ export interface Draft {
   claims: Claim[];
   demo: boolean;
   roomCode?: string;
-  /** the Khata tiffin this bill will be written to when the room opens */
+  /** the group this bill will be written to when the room opens */
   groupId?: string | null;
   groupName?: string | null;
   updatedAt: number;
@@ -42,20 +42,50 @@ async function run<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObject
     req.onerror = () => rej(req.error);
   });
 }
-export const saveDraft = (d: Draft) => run<IDBValidKey>("drafts", "readwrite", (s) => s.put({ ...d, updatedAt: Date.now() }));
+
+/** Other tabs on this phone hear about every save, so two tabs on one bill never quietly overwrite each other. */
+const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("kp-drafts") : null;
+export function onDraftSaved(fn: (id: string, updatedAt: number) => void) {
+  if (!channel) return () => {};
+  const h = (e: MessageEvent) => {
+    const m = e.data as { id?: string; updatedAt?: number } | null;
+    if (m?.id && typeof m.updatedAt === "number") fn(m.id, m.updatedAt);
+  };
+  channel.addEventListener("message", h);
+  return () => channel.removeEventListener("message", h);
+}
+
+export async function saveDraft(d: Draft) {
+  const updatedAt = Date.now();
+  const r = await run<IDBValidKey>("drafts", "readwrite", (s) => s.put({ ...d, updatedAt }));
+  try {
+    channel?.postMessage({ id: d.id, updatedAt });
+  } catch {}
+  return r;
+}
 export const loadDraft = (id: string) => run<Draft | undefined>("drafts", "readonly", (s) => s.get(id));
 export const kvGet = <T,>(k: string) => run<T | undefined>("kv", "readonly", (s) => s.get(k));
 export const kvSet = (k: string, v: unknown) => run<IDBValidKey>("kv", "readwrite", (s) => s.put(v, k));
 
-export const uid = () => crypto.randomUUID();
-
-export function newDraft(): Draft {
-  return { id: uid().slice(0, 8), restaurant: "", printedTotal: null, members: [{ id: uid(), seat: 1, name: "Main" }], items: [], charges: [], claims: [], demo: false, updatedAt: Date.now() };
+/** Older versions saved a new demo draft on every visit; the demo now reuses one. */
+export async function clearOldDemos() {
+  const keys = await run<IDBValidKey[]>("drafts", "readonly", (s) => s.getAllKeys());
+  for (const k of keys) if (typeof k === "string" && k.startsWith("demo-")) await run("drafts", "readwrite", (s) => s.delete(k));
 }
 
-export const DEMO_TEXT = `KYANI & CO., FORT
-GSTIN 27AAAAA0000A1Z5
-Table 7   Steward: R
+export const uid = () => crypto.randomUUID();
+
+/** The host's own seat before they have typed a name. Older drafts said "Main" (Hindi for "me"). */
+export const PLACEHOLDER = "You";
+export const isPlaceholder = (name: string | undefined) => /^(main|you|aap|आप)$/i.test((name ?? "").trim());
+
+export function newDraft(): Draft {
+  return { id: uid().slice(0, 8), restaurant: "", printedTotal: null, members: [{ id: uid(), seat: 1, name: PLACEHOLDER }], items: [], charges: [], claims: [], demo: false, updatedAt: Date.now() };
+}
+
+/** The sample bill, read by the same parser as a photo. Its Grand Total is the sum of its lines, to the paisa. */
+export const DEMO_TEXT = `CORNER IRANI CAFE
+Table 7
 Bun Maska 2 60.00 120.00
 Irani Chai 3 x 40 = 120.00
 Keema Pav 1 240.00 240.00
@@ -66,10 +96,13 @@ CGST @2.5% 31.00
 SGST @2.5% 31.00
 VAT 5% 14.50
 Service Charge 5% 76.50
-Grand Total 1683.00
-Thank you, visit again`;
+Grand Total 1683.00`;
+
+export const DEMO_ID = "demo";
+export const DEMO_HOST = "Asha";
+export const DEMO_PLACE = "Corner Irani Cafe";
 
 export function demoDraft(): Draft {
-  const m = ["Main", "Zoya", "Kabir", "Tanvi"].map((name, i) => ({ id: uid(), seat: i + 1, name }));
-  return { ...newDraft(), id: "demo-" + uid().slice(0, 4), members: m, demo: true };
+  const m = [DEMO_HOST, "Zoya", "Kabir", "Tanvi"].map((name, i) => ({ id: uid(), seat: i + 1, name }));
+  return { ...newDraft(), id: DEMO_ID, restaurant: DEMO_PLACE, members: m, demo: true };
 }

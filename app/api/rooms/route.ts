@@ -1,11 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { tx } from "@/lib/db";
+import { sql, tx } from "@/lib/db";
+import { checkBill } from "@/lib/money/check";
 import type { RoomState } from "@/lib/room/ops";
 import { seatsToPeople } from "@/lib/db/tenant";
 import { userFromReq } from "@/lib/server/auth";
 import { deviceToken, setDeviceCookie, setHostCookie, syncTables } from "@/lib/server/room";
-import { badOrigin, fail, ipHash, limited, PAYEE_RX, readJson, roomCode, sha256, token, tooMany, VPA_RX } from "@/lib/server/security";
+import { badOrigin, fail, failK, ipHash, limited, PAYEE_RX, readJson, roomCode, sha256, token, tooMany, VPA_RX } from "@/lib/server/security";
 
 export const runtime = "nodejs";
 
@@ -26,7 +27,8 @@ const Body = z.object({
         label: z.string().max(30),
         mode: z.enum(["amount", "percent"]),
         value: z.number().int().min(-100_000_000).max(100_000_000),
-        scope: z.array(uuid).nullable(),
+        // a charge on no dish would be charged to nobody, so an empty list is refused (null is the whole bill)
+        scope: z.array(uuid).min(1).nullable(),
         split: z.enum(["proportional", "equal"]),
         included: z.boolean(),
         removed: z.boolean(),
@@ -45,23 +47,46 @@ export async function POST(req: NextRequest) {
   try {
     body = Body.parse(await readJson(req));
   } catch {
-    return fail("Bill ki details theek nahi hain.");
+    return failK("err.badBill");
   }
   const demo = !!body.demo;
   const payeeName = body.payeeName.normalize("NFC").replace(/\s+/g, " ").trim();
-  if (!PAYEE_RX.test(payeeName)) return fail("Naam mein sirf akshar, space, . ' aur - chalenge. Number ya @ jaise nishaan hata do.");
-  const vpa = demo ? "demo@upi" : body.vpa.trim();
-  if (!demo && !VPA_RX.test(vpa)) return fail("UPI ID sahi nahi lag raha. Jaise: naam@okicici");
-  if (body.items.reduce((a, i) => a + i.amount, 0) > 100_000_000) return fail("Bill ₹10,00,000 se bada hai.");
+  if (!PAYEE_RX.test(payeeName)) return failK("err.payee");
+  // a sample room has no UPI ID at all: nothing scannable, nothing that could reach a real account
+  const vpa = demo ? null : body.vpa.trim();
+  if (!demo && !VPA_RX.test(vpa ?? "")) return failK("err.vpa");
+  if (body.items.reduce((a, i) => a + i.amount, 0) > 100_000_000) return failK("err.tooBig");
   const ids = new Set(body.items.map((i) => i.id));
   const mids = new Set(body.members.map((m) => m.id));
-  if (body.claims.some((c) => !ids.has(c.itemId) || !mids.has(c.memberId))) return fail("Claim galat item pe hai.");
-  if (body.charges.some((c) => c.scope?.some((s) => !ids.has(s)))) return fail("Charge galat item pe hai.");
+  if (body.claims.some((c) => !ids.has(c.itemId) || !mids.has(c.memberId))) return failK("err.badBill");
+  if (body.charges.some((c) => c.scope?.some((s) => !ids.has(s)))) return failK("err.badBill");
+  // the one rule the phone showed before the button lit up: every dish and charge on someone, shares = bill
+  const check = checkBill({ members: body.members, items: body.items, charges: body.charges, claims: body.claims, printedTotal: body.printedTotal });
+  if (!check.ok) return failK(check.reason === "unclaimed_items" ? "err.unclaimed" : "err.unbalanced", 400, { reason: check.reason });
 
   // the phone's own budget is checked first; the IP limit is loose because friends on one Jio or Airtel address share it
   const ip = ipHash(req).toString("hex");
   const dev = deviceToken(req);
   const devH = sha256(dev.tok).toString("hex");
+
+  // the same bill sent again from the same phone (a retry on a bad network) gets the room it already made
+  const idem = req.headers.get("idempotency-key") ?? "";
+  const createId = /^[\w:.-]{1,80}$/.test(idem) ? uuidFrom(sha256(`create:${dev.tok}:${idem}`)) : null;
+  if (createId && !dev.fresh) {
+    const hit = await sql<{ code: string }>(
+      `select o.room_code as code from ops o join rooms r on r.code = o.room_code where o.op_id = $1 and r.expires_at > now() and r.status <> 'closed'`,
+      [createId],
+    );
+    if (hit[0]) {
+      const code = hit[0].code.trim();
+      const hostTok = token(32);
+      await sql(`update rooms set host_token_hash = $1 where code = $2`, [sha256(hostTok), code]);
+      const res = NextResponse.json({ code, version: 1, devToken: dev.tok, repeat: true }, { headers: { "Cache-Control": "no-store" } });
+      setHostCookie(res, code, hostTok);
+      setDeviceCookie(res, dev.tok);
+      return res;
+    }
+  }
   const wait =
     (await limited(`room:create:dev:${devH}:h`, 10, 3600)) ||
     (await limited(`room:create:dev:${devH}:d`, 30, 86400)) ||
@@ -70,10 +95,10 @@ export async function POST(req: NextRequest) {
   if (wait) return tooMany(wait);
 
   const user = await userFromReq(req);
-  if (body.groupId && !user) return fail("Khate mein likhne ke liye pehle andar aao.", 401);
+  if (body.groupId && !user) return failK("err.signIn", 401);
   const members = [...body.members].sort((a, b) => a.seat - b.seat).map((m, i) => ({ id: m.id, seat: i + 1, name: m.name, joined: i === 0, personId: null as string | null, wantPerson: m.personId ?? null }));
-  // the host's seat still carries the draft's placeholder "Main" (Hindi for "me"): friends would read it as themselves
-  if (/^main$/i.test(members[0].name.trim())) members[0].name = payeeName.slice(0, 24);
+  // the host's seat may still carry the draft's placeholder ("You", or "Main" in older drafts): friends see the payee's name
+  if (/^(main|you|aap|आप)$/i.test(members[0].name.trim())) members[0].name = payeeName.slice(0, 24);
   const state: RoomState = {
     status: "open",
     restaurant: body.restaurant.trim(),
@@ -108,6 +133,7 @@ export async function POST(req: NextRequest) {
       if (r.length) break;
     }
     await syncTables(q, code, state);
+    if (createId) await q.query(`insert into ops (room_code, version, op_id, member_id, is_host, type, payload) values ($1, 1, $2, $3, true, 'create', '{}')`, [code, createId, state.hostMemberId]);
     await q.query(`update members set device_hash = $1 where id = $2`, [sha256(dev.tok), state.hostMemberId]);
     await q.query(`insert into devices (id_hash) values ($1) on conflict (id_hash) do update set last_seen = now()`, [sha256(dev.tok)]);
   });
@@ -115,4 +141,10 @@ export async function POST(req: NextRequest) {
   setHostCookie(res, code, hostTok);
   setDeviceCookie(res, dev.tok);
   return res;
+}
+
+/** A UUID-shaped id from the first 16 bytes of a hash, so a repeat request finds the op its first try wrote. */
+function uuidFrom(h: Buffer) {
+  const x = h.subarray(0, 16).toString("hex");
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20, 32)}`;
 }

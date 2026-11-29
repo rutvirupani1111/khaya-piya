@@ -1,5 +1,6 @@
 // Every group, ledger and history query goes through here. Each function takes the signed-in userId first
 // and checks group_memberships before it reads or writes anything. Rooms belong to no tenant (code + device).
+import { billOf, type RoomState } from "../room/ops";
 import { randomInt } from "node:crypto";
 import { sql, tx, type Q } from ".";
 import { entryIsBalanced, ledgerPlan, netBalances, type LedgerEntry, type Person } from "../money/ledger";
@@ -267,10 +268,10 @@ export async function addEntry(
 ): Promise<LedgerEntry | { error: string } | null> {
   return tx(async (q) => {
     if (!(await roleOf(q, userId, groupId))) return null;
-    if (!entryIsBalanced(e)) return { error: "Hisaab barabar nahi: hisse total se milne chahiye." };
+    if (!entryIsBalanced(e)) return { error: "err.sharesTotal" };
     const ids = new Set((await peopleOf(q, groupId)).map((p) => p.id));
-    if (!ids.has(e.payerId) || e.shares.some((s) => !ids.has(s.personId))) return { error: "Ye naam is khate mein nahi." };
-    if (e.kind === "settlement" && (e.shares.length !== 1 || e.shares[0].personId === e.payerId)) return { error: "Settlement ek se doosre ko hota hai." };
+    if (!ids.has(e.payerId) || e.shares.some((s) => !ids.has(s.personId))) return { error: "err.notInGroup" };
+    if (e.kind === "settlement" && (e.shares.length !== 1 || e.shares[0].personId === e.payerId)) return { error: "err.settlementOne" };
     const row = await q.query<{ id: string }>(
       `insert into ledger_entries (id, group_id, kind, payer_person_id, description, total_paise, created_by)
        values (coalesce($1::uuid, gen_random_uuid()), $2, $3, $4, $5, $6, $7) on conflict (id) do nothing returning id`,
@@ -279,7 +280,7 @@ export async function addEntry(
     if (!row[0]) {
       // the same client id twice: repeat-safe, return what is stored
       const ex = await q.query<EntryRow>(`${ENTRY_SELECT} where e.id = $1 and e.group_id = $2`, [e.id, groupId]);
-      return ex[0] ? toEntry(ex[0], { userId, owner: false }) : { error: "Ye entry pehle se kisi aur khate mein hai." };
+      return ex[0] ? toEntry(ex[0], { userId, owner: false }) : { error: "err.entryElsewhere" };
     }
     for (const s of e.shares) await q.query(`insert into ledger_shares (entry_id, person_id, owed_paise) values ($1, $2, $3)`, [row[0].id, s.personId, s.owed]);
     const out = await q.query<EntryRow>(`${ENTRY_SELECT} where e.id = $1`, [row[0].id]);
@@ -355,9 +356,8 @@ export async function exportCsv(userId: string, groupId: string): Promise<{ name
 export async function history(userId: string, query: string) {
   const q = query.trim().slice(0, 40);
   const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
-  const rooms = await sql<{ code: string; restaurant: string | null; created_at: string; status: string; total: number; dishes: string | null; is_demo: boolean }>(
-    `select r.code, r.restaurant, r.created_at, r.status, r.is_demo,
-            coalesce((select sum(i.amount_paise) from items i where i.room_code = r.code), 0)::bigint as total,
+  const rooms = await sql<{ code: string; restaurant: string | null; created_at: string; status: string; snapshot: RoomState; dishes: string | null; is_demo: boolean }>(
+    `select r.code, r.restaurant, r.created_at, r.status, r.is_demo, r.snapshot,
             (select string_agg(i.name, ', ' order by i.pos) from items i where i.room_code = r.code) as dishes
        from rooms r
       where r.expires_at > now()
@@ -382,7 +382,8 @@ export async function history(userId: string, query: string) {
     [userId, q, like],
   );
   return {
-    rooms: rooms.map((r) => ({ code: r.code.trim(), restaurant: r.restaurant ?? "", createdAt: new Date(r.created_at).toISOString(), status: r.status, total: Number(r.total), dishes: r.dishes ?? "", demo: r.is_demo })),
+    // the bill's total as everyone paid it: the printed Grand Total, else every dish plus tax and charges
+    rooms: rooms.map((r) => ({ code: r.code.trim(), restaurant: r.restaurant ?? "", createdAt: new Date(r.created_at).toISOString(), status: r.status, total: r.snapshot.printedTotal ?? billOf(r.snapshot).computedTotal, dishes: r.dishes ?? "", demo: r.is_demo })),
     bills: bills.map((b) => ({ id: b.id, groupId: b.group_id, groupName: b.group_name, description: b.description ?? "", createdAt: new Date(b.created_at).toISOString(), total: Number(b.total_paise), dishes: b.dishes ?? "", roomCode: b.room_code?.trim() ?? null })),
   };
 }

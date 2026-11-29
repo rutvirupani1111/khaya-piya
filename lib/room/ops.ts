@@ -1,5 +1,6 @@
 // Room state and repeat-safe operations. Pure, shared by phone and server, so both produce the same snapshot.
 import { computeBill, type BillResult, type Charge, type ChargeKind, type Claim, type Item, type Member } from "../money";
+import { checkBill, deleteLine, splitUnits } from "../money/check";
 
 export type PayState = "unpaid" | "sent" | "received" | "cash";
 export type RoomStatus = "open" | "locked" | "final" | "closed";
@@ -11,11 +12,30 @@ export interface RoomMember extends Member {
 }
 export interface Payment {
   state: PayState;
+  /** what the host has confirmed so far (kept in step with `paid` for the payments table) */
   amount: number | null;
   sentAt: string | null;
   confirmedAt: string | null;
-  /** set when the host tapped "Nahi aaya", so the guest is told; cleared when they send again */
+  /** set when the host tapped "Not received", so the guest is told; cleared when they send again */
   rejectedAt?: string | null;
+  /** money the host has confirmed from this seat, in paise. Older rooms leave it out: see paidOf */
+  paid?: number;
+  /** what the guest said they sent with their last "Yes, I sent it" */
+  sentAmount?: number | null;
+  /** `paid` before the last confirm, so Undo can put it back */
+  prevPaid?: number;
+}
+
+/** Money the host has confirmed from a seat. Rooms opened before `paid` existed count a settled seat's amount. */
+export function paidOf(p: Payment | undefined): number {
+  if (!p) return 0;
+  if (typeof p.paid === "number") return p.paid;
+  return p.state === "received" || p.state === "cash" ? p.amount ?? 0 : 0;
+}
+
+/** What a seat still owes: its share now, less what the host has confirmed. Negative when the host owes some back. */
+export function owedOf(s: Pick<RoomState, "payments">, bill: BillResult, memberId: string): number {
+  return (bill.perMember[memberId]?.total ?? 0) - paidOf(s.payments[memberId]);
 }
 
 export interface RoomState {
@@ -88,6 +108,7 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       if (!itemById(itemId) || !memberById(memberId)) return { ok: false, reason: "not_found" };
       if (!own(memberId)) return { ok: false, reason: "not_your_seat" };
       if (guestBlocked || s.status === "final") return { ok: false, reason: "locked" };
+      if (!host && s.payments[memberId] && s.payments[memberId].state !== "unpaid") return { ok: false, reason: "already_paid" };
       const weight = op.weight == null ? 1 : int(op.weight, 1, 12);
       if (weight == null) return { ok: false, reason: "bad_weight" };
       const ex = s.claims.find((c) => c.itemId === itemId && c.memberId === memberId);
@@ -101,6 +122,8 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       const memberId = str(op.memberId);
       if (!own(memberId)) return { ok: false, reason: "not_your_seat" };
       if (guestBlocked || s.status === "final") return { ok: false, reason: "locked" };
+      // a guest who has sent or been paid up cannot change what they had; the host still can, and the room shows any difference
+      if (!host && s.payments[memberId] && s.payments[memberId].state !== "unpaid") return { ok: false, reason: "already_paid" };
       s.claims = s.claims.filter((c) => !(c.itemId === itemId && c.memberId === memberId));
       return { ok: true, state: s };
     }
@@ -112,15 +135,9 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       if (s.items.length + it.qty - 1 > 80) return { ok: false, reason: "too_many_items" };
       const ids = Array.isArray(op.newIds) ? (op.newIds as unknown[]).map(str) : [];
       if (ids.length !== it.qty - 1 || ids.some((x) => !/^[0-9a-f-]{36}$/.test(x))) return { ok: false, reason: "bad_ids" };
-      const unit = Math.floor(it.amount / it.qty);
-      const extra = it.amount - unit * it.qty;
-      const idx = s.items.indexOf(it);
-      const name = it.name;
-      const units: Item[] = [{ ...it, qty: 1, amount: unit + extra, name }];
-      ids.forEach((id) => units.push({ id, name, qty: 1, amount: unit, kind: it.kind }));
-      s.items.splice(idx, 1, ...units);
-      for (const c of s.charges) if (c.scope && c.scope.includes(it.id)) c.scope.push(...ids);
-      return { ok: true, state: s };
+      const next = splitUnits(s, it.id, ids);
+      if (!next) return { ok: false, reason: "not_splittable" };
+      return { ok: true, state: next };
     }
     case "add_item":
     case "edit_item": {
@@ -147,12 +164,8 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
     case "delete_item": {
       const e = hostOnly();
       if (e) return { ok: false, reason: e };
-      const id = str(op.itemId);
-      s.items = s.items.filter((i) => i.id !== id);
-      s.claims = s.claims.filter((c) => c.itemId !== id);
-      // a charge limited to that line forgets it, so the charge can still be edited afterwards
-      for (const c of s.charges) if (c.scope) c.scope = c.scope.filter((x) => x !== id);
-      return { ok: true, state: s };
+      // a charge limited to that line forgets it; one left with no dish shows on the host's page with a fix
+      return { ok: true, state: deleteLine(s, str(op.itemId)).next };
     }
     case "set_charge": {
       const e = hostOnly();
@@ -167,7 +180,8 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       if (!UUID.test(id) || !CHARGE_KINDS.includes(kind) || !mode) return { ok: false, reason: "bad_charge" };
       let scope: string[] | null = null;
       if (c.scope != null) {
-        if (!Array.isArray(c.scope) || c.scope.length > 80 || c.scope.some((x) => typeof x !== "string")) return { ok: false, reason: "bad_charge" };
+        // a charge on no dish would be charged to nobody: put it on the whole bill (null) or remove it instead
+        if (!Array.isArray(c.scope) || c.scope.length === 0 || c.scope.length > 80 || c.scope.some((x) => typeof x !== "string")) return { ok: false, reason: "bad_charge" };
         scope = [...new Set(c.scope as string[])];
         if (scope.some((x) => !itemById(x))) return { ok: false, reason: "scope_not_in_room" };
       }
@@ -189,6 +203,18 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       if (ex >= 0) s.charges[ex] = clean;
       else if (s.charges.length < 12) s.charges.push(clean);
       else return { ok: false, reason: "too_many_charges" };
+      return { ok: true, state: s };
+    }
+    case "set_total": {
+      // the Grand Total printed on the bill, corrected by the host (null: the bill has none)
+      const e = hostOnly();
+      if (e) return { ok: false, reason: e };
+      if (op.total === null) s.printedTotal = null;
+      else {
+        const v = int(op.total, 1, 100_000_000);
+        if (v == null) return { ok: false, reason: "bad_total" };
+        s.printedTotal = v;
+      }
       return { ok: true, state: s };
     }
     case "remove_charge": {
@@ -233,12 +259,17 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       const m = memberById(memberId);
       if (!m) return { ok: false, reason: "not_found" };
       if (!(actor.memberId === memberId || host)) return { ok: false, reason: "not_your_seat" };
-      const p = s.payments[memberId] ?? { state: "unpaid", amount: null, sentAt: null, confirmedAt: null };
-      if (p.state === "received" || p.state === "cash") return { ok: false, reason: "already_settled" };
+      const p: Payment = s.payments[memberId] ?? { state: "unpaid", amount: null, sentAt: null, confirmedAt: null };
+      const owed = owedOf(s, billOf(s), memberId);
       if (op.type === "mark_sent") {
-        const bill = billOf(s);
-        s.payments[memberId] = { ...p, state: "sent", amount: bill.perMember[memberId]?.total ?? 0, sentAt: now, rejectedAt: null };
-      } else s.payments[memberId] = { ...p, state: "unpaid", sentAt: null };
+        // a seat that has paid up can send again only when its share went up after a change
+        if (owed <= 0) return { ok: false, reason: "already_settled" };
+        if (p.state === "sent") return { ok: true, state: s };
+        s.payments[memberId] = { ...p, paid: paidOf(p), state: "sent", sentAmount: owed, sentAt: now, rejectedAt: null };
+      } else {
+        if (p.state !== "sent") return { ok: false, reason: "not_sent" };
+        s.payments[memberId] = { ...p, paid: paidOf(p), state: paidOf(p) > 0 ? "received" : "unpaid", sentAt: null, sentAmount: null };
+      }
       return { ok: true, state: s };
     }
     case "confirm_received":
@@ -248,20 +279,36 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       if (e) return { ok: false, reason: e };
       const memberId = str(op.memberId);
       if (!memberById(memberId)) return { ok: false, reason: "not_found" };
-      const p = s.payments[memberId] ?? { state: "unpaid", amount: null, sentAt: null, confirmedAt: null };
-      const amt = billOf(s).perMember[memberId]?.total ?? 0;
-      if (op.type === "reject_received") s.payments[memberId] = { ...p, state: "unpaid", confirmedAt: null, rejectedAt: now };
-      else s.payments[memberId] = { ...p, state: op.type === "mark_cash" ? "cash" : "received", amount: p.amount ?? amt, confirmedAt: now };
+      const p: Payment = s.payments[memberId] ?? { state: "unpaid", amount: null, sentAt: null, confirmedAt: null };
+      const before = paidOf(p);
+      const owed = owedOf(s, billOf(s), memberId);
+      if (op.type === "reject_received") {
+        if (p.state !== "sent") return { ok: false, reason: "not_sent" };
+        s.payments[memberId] = { ...p, paid: before, state: before > 0 ? "received" : "unpaid", sentAt: null, sentAmount: null, rejectedAt: now };
+      } else if (op.type === "confirm_received") {
+        if (p.state !== "sent") return { ok: false, reason: "not_sent" };
+        // the guest sent what they owed when they tapped "sent"; a change since then shows as owing more, or less
+        const paid = before + Math.max(0, p.sentAmount ?? owed);
+        s.payments[memberId] = { ...p, prevPaid: before, paid, amount: paid, state: "received", sentAmount: null, confirmedAt: now, rejectedAt: null };
+      } else {
+        if (owed <= 0) return { ok: false, reason: "already_settled" };
+        const paid = before + owed;
+        s.payments[memberId] = { ...p, prevPaid: before, paid, amount: paid, state: "cash", sentAmount: null, confirmedAt: now, rejectedAt: null };
+      }
       return { ok: true, state: s };
     }
     case "undo_confirm": {
-      // the host takes back a Mila / Cash tapped by mistake: back to "sent" if the guest had sent, else unpaid
+      // the host takes back a Received or Cash tapped by mistake: back to "sent" if the guest had sent, else unpaid
       const e = hostOnly();
       if (e) return { ok: false, reason: e };
       const memberId = str(op.memberId);
       const p = s.payments[memberId];
       if (!p || (p.state !== "received" && p.state !== "cash")) return { ok: false, reason: "not_settled" };
-      s.payments[memberId] = p.sentAt ? { ...p, state: "sent", confirmedAt: null } : { ...p, state: "unpaid", amount: null, confirmedAt: null };
+      const back = p.prevPaid ?? 0;
+      const amount = p.sentAt ? paidOf(p) - back : null;
+      s.payments[memberId] = p.sentAt
+        ? { ...p, paid: back, amount: back || null, state: "sent", sentAmount: amount, confirmedAt: null }
+        : { ...p, paid: back, amount: back || null, state: back > 0 ? "received" : "unpaid", confirmedAt: null };
       return { ok: true, state: s };
     }
     case "lock":
@@ -275,9 +322,9 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       if (op.type === "lock") s.status = "locked";
       if (op.type === "unlock" || op.type === "reopen") s.status = "open";
       if (op.type === "finalize") {
-        const b = billOf(s);
-        if (b.unclaimed.length) return { ok: false, reason: "unclaimed_items" };
-        if (b.diff !== 0) return { ok: false, reason: "not_balanced" };
+        // the same rule the room was opened by: every dish and charge on someone, shares = bill
+        const c = checkBill(s);
+        if (!c.ok) return { ok: false, reason: c.reason ?? "not_balanced" };
         s.status = "final";
       }
       if (op.type === "close") {
@@ -297,5 +344,6 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
 }
 
 export function isSettled(s: RoomState) {
-  return s.members.every((m) => m.id === s.hostMemberId || ["received", "cash"].includes(s.payments[m.id]?.state ?? "unpaid"));
+  const bill = billOf(s);
+  return s.members.every((m) => m.id === s.hostMemberId || (["received", "cash"].includes(s.payments[m.id]?.state ?? "unpaid") && owedOf(s, bill, m.id) <= 0));
 }
