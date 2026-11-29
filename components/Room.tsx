@@ -328,7 +328,7 @@ function Joined({ room, payee }: { room: RoomApi; payee: string }) {
       <PayBox room={room} payee={payee} owed={owed} paid={paid} />
       <section className="card mt-4 p-3" aria-labelledby="kp-had">
         <h2 id="kp-had" className="text-lg font-bold">{t("guest.whatHad")}</h2>
-        <p className="text-[15px] text-[var(--muted)]">{canClaim ? t("guest.tapHad") : pay.state !== "unpaid" ? t("guest.paidLocked", { name: payee }) : t("guest.lockedNote", { name: payee })}</p>
+        <p className="text-[15px] text-[var(--muted)]">{canClaim ? t("guest.tapHad") : pay.state === "sent" ? t("guest.sentLocked") : pay.state !== "unpaid" ? t("guest.paidLocked", { name: payee }) : t("guest.lockedNote", { name: payee })}</p>
         <ul className="mt-2 divide-y divide-[var(--line)]">
           {v.items.map((it) => {
             const cl = v.claims.filter((c) => c.itemId === it.id);

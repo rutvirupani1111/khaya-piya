@@ -145,7 +145,7 @@ const uniq = (xs: string[]) => {
 export function Counter({ mode = "new", localId = null, reader = false }: { mode?: "new" | "demo" | "load"; localId?: string | null; reader?: boolean }) {
   const { t, calm, fast } = usePrefs();
   const router = useRouter();
-  const { d, missing, update, replace, checkpoint, undo, canUndo, reset } = useDraft(localId, mode);
+  const { d, missing, update, replace, checkpoint, undo, canUndo, reset } = useDraft(localId, mode, mode === "demo" ? (x) => applyParsed(x, DEMO_TEXT) : undefined);
   const dRef = useRef(d);
   dRef.current = d;
   const [printing, setPrinting] = useState<"idle" | "warm" | "reading" | "asking">("idle");
@@ -173,7 +173,6 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
   const quickRef = useRef<HTMLTextAreaElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
-  const startedDemo = useRef(false);
   const [install, setInstall] = useState<InstallPrompt | null>(null);
   const snack = useSnack();
   const ready = !!d;
@@ -217,17 +216,6 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
     },
     [],
   );
-
-  // the sample bill's lines appear one by one; nothing is downloaded
-  useEffect(() => {
-    if (!d || mode !== "demo" || startedDemo.current || d.items.length) return;
-    startedDemo.current = true;
-    const next = applyParsed(d, DEMO_TEXT);
-    setVisible(calm ? 9999 : 0);
-    replace(() => next);
-    const n = next.items.length;
-    if (!calm) for (let i = 1; i <= n; i++) printTimers.current.push(setTimeout(() => setVisible(i === n ? 9999 : i), fast ? 30 + i * 30 : 120 + i * 90));
-  }, [d, mode, replace, calm, fast]);
 
   const stopPrintTimers = () => {
     printTimers.current.forEach(clearTimeout);

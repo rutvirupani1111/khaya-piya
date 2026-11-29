@@ -14,8 +14,9 @@ function idFromPath(fallback: string) {
  * starts the sample bill afresh, "load" reads the bill with this id from the phone. A bill that is not on this
  * phone (a link opened elsewhere) comes back as `missing`, and nothing is created under its id.
  */
-export function useDraft(localId: string | null, mode: "new" | "demo" | "load") {
-  const [d, setD] = useState<Draft | null>(() => (mode === "new" ? newDraft() : mode === "demo" ? demoDraft() : null));
+export function useDraft(localId: string | null, mode: "new" | "demo" | "load", seed?: (d: Draft) => Draft) {
+  // the sample bill is filled in on the first render, so its lines arrive with the page instead of after the scripts
+  const [d, setD] = useState<Draft | null>(() => (mode === "new" ? newDraft() : mode === "demo" ? (seed ? seed(demoDraft()) : demoDraft()) : null));
   const [missing, setMissing] = useState(false);
   const [depth, setDepth] = useState({ back: 0, fwd: 0 });
   const hist = useRef<Draft[]>([]);
@@ -23,7 +24,10 @@ export function useDraft(localId: string | null, mode: "new" | "demo" | "load") 
   const sync = () => setDepth({ back: hist.current.length, fwd: fut.current.length });
 
   useEffect(() => {
-    if (mode === "demo") clearOldDemos().catch(() => {});
+    if (mode === "demo") {
+      clearOldDemos().catch(() => {});
+      if (d) saveDraft(d).catch(() => {});
+    }
     if (mode !== "load" || !localId) return;
     const id = idFromPath(localId);
     let live = true;
@@ -37,6 +41,8 @@ export function useDraft(localId: string | null, mode: "new" | "demo" | "load") 
     return () => {
       live = false;
     };
+    // the demo is saved once, as it was first drawn
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [localId, mode]);
 
   // the same bill changed in another tab: take its copy, so neither tab quietly overwrites the other

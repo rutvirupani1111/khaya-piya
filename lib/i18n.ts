@@ -376,6 +376,7 @@ const M = {
   "guest.whatHad": ["Aapne kya khaya?", "What did you have?", "आपने क्या खाया?"],
   "guest.tapHad": ["Jo aapne khaya us pe tick karo. Baanti hui dish sab mein baant jaati hai.", "Tick what you had. A shared dish is split between everyone who ticks it.", "जो आपने खाया उस पर टिक करें। बाँटी हुई डिश सबमें बँट जाती है।"],
   "guest.paidLocked": ["Aap bhej chuke ho. Kuch badalna ho to {name} se kaho.", "You have already paid. Ask {name} if something needs changing.", "आप भेज चुके हैं। कुछ बदलना हो तो {name} से कहें।"],
+  "guest.sentLocked": ["Aapne bhejna mark kiya hai. Dishes badalni hain to upar Wapas lo dabao.", "You marked it as sent. To change your dishes, tap Undo above first.", "आपने भेजना मार्क किया है। डिश बदलनी हैं तो पहले ऊपर वापस लें दबाएँ।"],
   "guest.lockedNote": ["{name} ne dishes lock kar di hain.", "{name} has locked the dishes.", "{name} ने डिश लॉक कर दी हैं।"],
   "guest.alsoHad": ["Saath mein: {list}", "Also had it: {list}", "साथ में: {list}"],
   "guest.nobodyYet": ["Abhi kisi ne nahi chuna", "Nobody has ticked this yet", "अभी किसी ने नहीं चुना"],
