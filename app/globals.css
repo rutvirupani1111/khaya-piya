@@ -109,26 +109,31 @@
 }
 
 @theme inline {
-  --font-display: var(--f-rozha);
-  --font-sans: var(--f-mukta);
-  --font-mono: var(--f-plex);
+  --font-display: "KP Rupee", var(--f-rozha);
+  --font-sans: "KP Rupee", var(--f-mukta);
+  --font-mono: "KP Rupee", var(--f-mukta);
 }
+
+/* The rupee sign from the phone's own font. In Mukta it lives in the Devanagari file (66 KB), so one "₹" on an
+   English page would fetch all of Devanagari. A phone with none of these fonts gets Mukta's sign, as before. */
+@font-face { font-family: "KP Rupee"; src: local("Roboto"), local("Segoe UI"), local("Noto Sans"), local("Helvetica Neue"), local("Arial"); unicode-range: U+20B9; font-weight: 100 500; }
+@font-face { font-family: "KP Rupee"; src: local("Roboto Bold"), local("Roboto-Bold"), local("Segoe UI Bold"), local("SegoeUI-Bold"), local("Noto Sans Bold"), local("NotoSans-Bold"), local("Helvetica Neue Bold"), local("HelveticaNeue-Bold"), local("Arial Bold"), local("Arial-BoldMT"); unicode-range: U+20B9; font-weight: 501 900; }
 
 html { -webkit-tap-highlight-color: transparent; }
 body {
   background: var(--bg);
   color: var(--text);
-  font-family: var(--f-mukta), system-ui, sans-serif;
+  font-family: "KP Rupee", var(--f-mukta), system-ui, sans-serif;
   font-size: 16px;
   line-height: 1.45;
   overflow-x: hidden;
 }
 /* one display face, for page headings only */
-.display { font-family: var(--f-rozha), Georgia, serif; line-height: 1.1; font-weight: 400; }
-.mono { font-family: var(--f-plex), ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.display { font-family: "KP Rupee", var(--f-rozha), Georgia, serif; line-height: 1.1; font-weight: 400; }
+.mono { font-family: "KP Rupee", var(--f-mukta), system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 /* older screens still say "hand": it is plain text now, no handwriting on controls */
-.hand { font-family: var(--f-mukta), system-ui, sans-serif; }
-.rupee { font-family: var(--f-mukta), system-ui, sans-serif; }
+.hand { font-family: "KP Rupee", var(--f-mukta), system-ui, sans-serif; }
+.rupee { font-family: "KP Rupee", var(--f-mukta), system-ui, sans-serif; }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .muted { color: var(--muted); }
 .wrap-any { overflow-wrap: anywhere; word-break: normal; }
@@ -169,7 +174,8 @@ body {
 }
 .field::placeholder { color: var(--muted); opacity: 1; }
 .field[aria-invalid="true"] { border-color: var(--error); }
-.field-select { appearance: none; -webkit-appearance: none; color: inherit; }
+/* the language names ("हिन्दी") in the phone's font: in Mukta they would fetch the Devanagari file on every page */
+.field-select { appearance: none; -webkit-appearance: none; color: inherit; font-family: system-ui, sans-serif; }
 .field-select option { color: #1b1a17; background: #fffcf3; }
 
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }

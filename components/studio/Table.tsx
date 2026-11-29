@@ -33,8 +33,6 @@ export function Table({ localId }: { localId: string }) {
   const [groups, setGroups] = useState<GroupRef[] | null>(null);
   const [groupSheet, setGroupSheet] = useState(false);
   const [canContacts, setCanContacts] = useState(false);
-  const [askHost, setAskHost] = useState(false);
-  const [hostName, setHostName] = useState("");
   const named = useRef(false);
   const rows = useRef(new Map<string, HTMLElement>());
   const snack = useSnack();
@@ -59,7 +57,6 @@ export function Table({ localId }: { localId: string }) {
       const saved = await kvGet<{ payee?: string }>("host").catch(() => undefined);
       const known = (meName || saved?.payee || "").trim().slice(0, 24);
       if (known) update((x) => ({ ...x, members: x.members.map((mm, i) => (i === 0 ? { ...mm, name: known } : mm)) }));
-      else setAskHost(true);
     })();
   }, [d, meName, update]);
 
@@ -118,16 +115,6 @@ export function Table({ localId }: { localId: string }) {
           {d.demo && <DemoGuide at={2} done={left === 0} onReset={resetDemo} />}
           <h1 className="display mt-4 text-3xl">{t("table.title")}</h1>
           {!d.demo && <p className="mt-1 text-[var(--muted)]">{t("table.pick")}</p>}
-
-          {askHost && isPlaceholder(d.members[0]?.name) && (
-            <form onSubmit={(e) => { e.preventDefault(); const n = hostName.trim().slice(0, 24); if (!n) return; update((x) => ({ ...x, members: x.members.map((mm, i) => (i === 0 ? { ...mm, name: n } : mm)) })); setAskHost(false); }} className="card mt-3 p-3">
-              <label htmlFor="kp-host" className="block font-semibold">{t("table.hostAsk")}</label>
-              <div className="mt-2 flex gap-2">
-                <input id="kp-host" value={hostName} maxLength={24} onChange={(e) => setHostName(e.target.value)} autoComplete="given-name" className="field min-w-0 flex-1" />
-                <button type="submit" disabled={!hostName.trim()} className="btn btn-primary shrink-0">{t("save")}</button>
-              </div>
-            </form>
-          )}
 
           <ul className="mt-4 space-y-3" aria-label={t("table.dishes")}>
             {d.items.map((it, idx) => {

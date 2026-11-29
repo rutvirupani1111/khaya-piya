@@ -2,12 +2,12 @@
 import type { CSSProperties } from "react";
 
 export const INKS = [
-  { fill: "var(--stamp-red)", text: "var(--stamp-red-deep)", on: "#F6EED9", pat: "solid" },
-  { fill: "var(--haldi)", text: "var(--ink)", on: "#1B1A17", pat: "dots" },
-  { fill: "var(--chutney)", text: "var(--chutney-deep)", on: "#F6EED9", pat: "stripes" },
-  { fill: "var(--paan)", text: "var(--paan-deep)", on: "#1B1A17", pat: "hatch" },
-  { fill: "var(--chai)", text: "var(--chai)", on: "#F6EED9", pat: "rings" },
-  { fill: "var(--teal)", text: "var(--teal-deep)", on: "#F6EED9", pat: "zigzag" },
+  { fill: "var(--stamp-red)", text: "var(--stamp-red-deep)", on: "#F6EED9", badge: "#b52222", pat: "solid" },
+  { fill: "var(--haldi)", text: "var(--ink)", on: "#1B1A17", badge: "var(--haldi)", pat: "dots" },
+  { fill: "var(--chutney)", text: "var(--chutney-deep)", on: "#F6EED9", badge: "#1f7a45", pat: "stripes" },
+  { fill: "var(--paan)", text: "var(--paan-deep)", on: "#1B1A17", badge: "var(--paan)", pat: "hatch" },
+  { fill: "var(--chai)", text: "var(--chai)", on: "#F6EED9", badge: "var(--chai)", pat: "rings" },
+  { fill: "var(--teal)", text: "var(--teal-deep)", on: "#F6EED9", badge: "#176b6b", pat: "zigzag" },
 ] as const;
 export const ink = (seat: number) => INKS[(seat - 1) % 6];
 
@@ -108,7 +108,7 @@ export function Jar({ label, amount, color, tipped, closed, outline, flipped, fi
       <g transform={flipped ? "rotate(180 40 46)" : undefined}>
         <rect x="18" y="34" width="44" height="22" rx="2" fill="#F6EED9" stroke="#1B1A17" strokeWidth="1.2" transform="rotate(-3 40 45)" />
         <text x="40" y="44" textAnchor="middle" fontSize="8" fontFamily="var(--f-mukta)" fontWeight="800" fill="#1B1A17">{label}</text>
-        <text x="40" y="53" textAnchor="middle" fontSize="7.5" fontFamily="var(--f-plex)" fill="#1B1A17">{amount}</text>
+        <text x="40" y="53" textAnchor="middle" fontSize="7.5" fontFamily="var(--f-mukta)" fill="#1B1A17">{amount}</text>
       </g>
     </svg>
   );

@@ -12,7 +12,7 @@ import { actorTag, applyOp, billOf, isSettled, owedOf, paidOf, type Actor, type 
 import { upiName } from "@/lib/upi";
 import { Money } from "./art";
 import { usePrefs } from "./Prefs";
-import { AppHeader, Confirm, DemoGuide, PersonBadge, Sheet, StepHeader, Tick, badgesFor, useSnack } from "./ui";
+import { AppHeader, Confirm, DemoGuide, NameLimit, PersonBadge, Sheet, StepHeader, Tick, badgesFor, useSnack } from "./ui";
 
 type Snap = Snapshot & { me: Actor };
 const money = (p: number) => `${p < 0 ? "−" : ""}₹${rupees(Math.abs(p))}`;
@@ -199,16 +199,64 @@ export function Room({ initial, preview = false }: { initial: Snap; preview?: bo
   });
   // this phone handed the host controls to another phone: it stays on the bill as a viewer
   const wasHost = useRef(initial.me.isHost && !preview);
+  const host = room.view.me.isHost && !preview;
   return (
     <>
-      {room.view.me.isHost && !preview ? <HostRoom room={room} /> : <GuestRoom room={room} handedOver={wasHost.current} />}
+      {room.view.status === "closed" ? <ClosedRoom room={room} host={host} /> : host ? <HostRoom room={room} /> : <GuestRoom room={room} handedOver={wasHost.current} />}
       {snack.node}
     </>
   );
 }
 
+/**
+ * A closed bill, the same plain page for everyone: no seats, no dishes, no Undo and no Pay, because the server
+ * takes no more taps. The names were erased on close, so nobody is named. The host sees what came in and what is
+ * still owed; a friend is never told the bill "has been paid" unless every share really was.
+ */
+function ClosedRoom({ room, host }: { room: RoomApi; host: boolean }) {
+  const { t } = usePrefs();
+  const v = room.view;
+  const total = v.printedTotal ?? v.bill.computedTotal;
+  const friends = v.members.filter((mm) => mm.id !== v.hostMemberId);
+  const collected = friends.reduce((a, mm) => a + paidOf(v.payments[mm.id]), 0);
+  const owed = friends.reduce((a, mm) => a + Math.max(0, owedOf(v, v.bill, mm.id)), 0);
+  const settled = isSettled(v);
+  const me = !host ? v.me.memberId : null;
+  const mine = me ? v.payments[me] : undefined;
+  const myShare = me ? (v.bill.perMember[me]?.total ?? 0) : 0;
+  const myLine = !me || myShare <= 0
+    ? ""
+    : mine?.state === "received" || mine?.state === "cash"
+      ? t("closed.youPaid", { amount: money(myShare) })
+      : mine?.state === "sent"
+        ? t("closed.youSent", { amount: money(mine.sentAmount ?? myShare) })
+        : t("closed.yourShare", { amount: money(myShare) });
+  return (
+    <main className="mx-auto min-h-dvh max-w-xl px-4 pb-24">
+      <AppHeader />
+      <h1 className="display wrap-any mt-6 text-3xl">{t("closed.title")}</h1>
+      <p className="wrap-any mt-1 text-lg text-[var(--muted)]">{v.restaurant ? t("closed.billAt", { place: v.restaurant, total: money(total) }) : t("closed.bill", { total: money(total) })}</p>
+      {host ? (
+        <section className="card mt-5 p-4" aria-label={t("closed.summary")}>
+          <p className="flex items-baseline justify-between gap-3 text-lg"><span>{t("closed.collected")}</span><Money p={collected} className="num font-bold" /></p>
+          {owed > 0 && <p className="mt-1 flex items-baseline justify-between gap-3 text-lg"><span>{t("closed.stillOwed")}</span><Money p={owed} className="num font-bold" /></p>}
+          <p className="mt-3 text-[15px] text-[var(--muted)]">{settled ? t("closed.allPaid") : t("closed.hostRest")}</p>
+        </section>
+      ) : (
+        <section className="card mt-5 p-4">
+          {myLine && <p className="mb-2 text-lg font-semibold">{myLine}</p>}
+          <p className="text-lg leading-snug">{settled ? t("closed.allPaid") : t("closed.friendRest")}</p>
+        </section>
+      )}
+      <a href="/" className={`btn mt-5 w-full text-lg ${host ? "btn-primary" : "btn-secondary"}`}>{host ? t("nav.newBill") : t("closed.goHome")}</a>
+    </main>
+  );
+}
+
 function SyncDot({ room }: { room: RoomApi }) {
   const { t } = usePrefs();
+  // a friend's page looked at from the host's phone (and the sample) sends nothing, so there is nothing to save
+  if (room.preview) return null;
   return (
     <p className="flex items-center gap-2 text-sm text-[var(--muted)]" aria-live="polite">
       <span className="inline-block size-2.5 rounded-full" style={{ background: room.failed ? "var(--error)" : room.pending ? "var(--muted)" : "var(--green)" }} />
@@ -240,14 +288,12 @@ function GuestRoom({ room, handedOver }: { room: RoomApi; handedOver: boolean })
   }, []);
   const closed = v.status === "closed";
   const meName = v.members.find((x) => x.id === me)?.name;
-  const sentNow = !!me && v.payments[me]?.state === "sent";
   return (
     <main className="mx-auto min-h-dvh max-w-xl px-4 pb-40">
       <AppHeader />
       {room.sim && !closed ? (
         <section className="notice notice-warn mt-2">
           <p className="font-semibold">{meName ? t("demo.friendNote", { name: meName }) : t("room.previewNote")}</p>
-          {sentNow && <p className="mt-1">{t("demo.simSent", { name: payee })}</p>}
           <a href={`/r/${v.code}`} className="btn btn-secondary btn-sm mt-2 bg-transparent">{t("demo.backHost", { name: payee })}</a>
         </section>
       ) : (
@@ -262,7 +308,7 @@ function GuestRoom({ room, handedOver }: { room: RoomApi; handedOver: boolean })
       {me ? <Joined room={room} payee={payee} /> : (
         <>
           {/* a closed room has had its names erased: no "Seat 1 paid" */}
-          <h1 className="mt-4 text-[1.6rem] font-bold leading-tight">{closed ? t("guest.paidClosed", { total: money(total), place: v.restaurant || t("guest.theRestaurant") }) : t("guest.paid", { name: payee, total: money(total), place: v.restaurant || t("guest.theRestaurant") })}</h1>
+          <h1 className="mt-4 text-[1.6rem] font-bold leading-tight">{v.restaurant ? t("guest.paid", { name: payee, total: money(total), place: v.restaurant }) : t("guest.paidNoPlace", { name: payee, total: money(total) })}</h1>
           {!handedOver && <JoinBox room={room} />}
           <details className="card mt-4 p-3">
             <summary className="tap flex cursor-pointer items-center font-semibold">{t("guest.whatOrdered", { n: v.items.length })}</summary>
@@ -331,6 +377,7 @@ function JoinBox({ room }: { room: RoomApi }) {
           <input id="kp-gname" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} autoComplete="given-name" className="field min-w-0 flex-1" />
           <button type="submit" disabled={!name.trim() || !!busy || room.preview} className="btn btn-primary shrink-0">{busy === "new" ? t("guest.joining") : t("guest.join")}</button>
         </div>
+        <NameLimit value={name} />
       </form>}
       {slow && <p role="status" className="mt-2 text-[var(--muted)]">{t("guest.slow")}</p>}
       {err && <p role="alert" className="notice notice-error mt-2">{err}</p>}
@@ -362,7 +409,7 @@ function Joined({ room, payee }: { room: RoomApi; payee: string }) {
       <section className="mt-3">
         <p className="text-[var(--muted)]">{t("guest.hi", { name: mineName })}</p>
         <h1 className="text-[1.6rem] font-bold leading-tight">{t("guest.yourShare")} <span className="num">{money(share)}</span></h1>
-        <p className="text-[var(--muted)]">{t("guest.at", { place: v.restaurant || t("guest.theRestaurant"), name: payee })}</p>
+        <p className="text-[var(--muted)]">{v.restaurant ? t("guest.at", { place: v.restaurant, name: payee }) : t("guest.atNoPlace", { name: payee })}</p>
       </section>
       <PayBox room={room} payee={payee} owed={owed} paid={paid} />
       <section className="card mt-4 p-3" aria-labelledby="kp-had">
@@ -385,7 +432,7 @@ function Joined({ room, payee }: { room: RoomApi; payee: string }) {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="wrap-any block font-semibold leading-snug">{it.qty > 1 ? `${it.qty} x ` : ""}{it.name}</span>
-                      <span className="block text-[15px] text-[var(--muted)]">{others.length ? t("guest.alsoHad", { list: others.join(", ") }) : cl.length ? "" : t("guest.nobodyYet")}</span>
+                      <span className="block text-[15px] text-[var(--muted)]">{others.length ? t(mine ? "guest.alsoHad" : "guest.hadIt", { list: others.join(", ") }) : cl.length ? "" : t("guest.nobodyYet")}</span>
                     </span>
                     <span className="shrink-0 text-right">
                       <Money p={it.amount} className="num block" />
@@ -472,13 +519,7 @@ function PayBox({ room, payee, owed, paid }: { room: RoomApi; payee: string; owe
         {rejected && <p role="alert" className="notice notice-error mb-3">{t("pay.rejected", { name: payee })}</p>}
         {paid > 0 && <p className="mb-2">{t("pay.more", { paid: money(paid), amount: money(owed) })}</p>}
         {v.isDemo ? (
-          <>
-            <div className="rounded-lg border-2 border-dashed border-[var(--line-strong)] p-3 text-center text-[var(--muted)]">
-              <p className="font-semibold">{t("pay.demoBox")}</p>
-              <p className="text-[15px]">{t("pay.demoBoxSub")}</p>
-            </div>
-            <button type="button" onClick={() => room.send({ type: "mark_sent", memberId: me })} className="btn btn-primary mt-3 w-full text-lg">{t("pay.demoCta", { amount: money(owed) })}</button>
-          </>
+          <button type="button" onClick={() => room.send({ type: "mark_sent", memberId: me })} className="btn btn-primary w-full text-lg">{t("pay.demoCta", { amount: money(owed) })}</button>
         ) : (
           <>
             <a href={url} onClick={() => (tapped.current = Date.now())} className="btn btn-primary w-full text-lg">{t("pay.cta", { amount: money(owed) })}</a>
@@ -560,25 +601,26 @@ function HostRoom({ room }: { room: RoomApi }) {
   return (
     <main className="mx-auto min-h-dvh max-w-xl px-4 pb-24 lg:max-w-6xl">
       <AppHeader />
+      <StepHeader step={4} />
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-start lg:gap-10">
         <div className="min-w-0">
-          <StepHeader step={4} />
           {v.isDemo && v.status !== "closed" && (
-            <DemoGuide at={4} onReset={() => window.location.assign("/demo")}>
-              {friends[0] && <a href={`/r/${v.code}?as=guest&seat=${friends[0].seat}`} className="btn btn-secondary btn-sm mt-2 bg-transparent">{t("demo.step4Btn", { name: nameOf(friends[0]) })}</a>}
-            </DemoGuide>
+            <DemoGuide at={4} onReset={() => window.location.assign("/demo")} />
           )}
           <h1 className="display wrap-any mt-4 text-3xl">{v.restaurant || t("host.yourBill")}</h1>
-          {/* a closed room has had its names erased: no running total, no "Seat 1" list */}
           {v.status !== "closed" && <>
-          <p className="mt-1 text-lg"><span className="font-bold">{t("host.collected", { got: money(collected), of: money(toCollect) })}</span></p>
+          <p className="mt-1 flex flex-wrap justify-between gap-x-4 text-lg"><span className="font-bold">{t("host.toCollect", { of: money(toCollect) })}</span><span className="text-[var(--muted)]">{t("host.gotSoFar", { got: money(collected) })}</span></p>
           <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[var(--line)]" role="progressbar" aria-valuemin={0} aria-valuemax={toCollect} aria-valuenow={collected} aria-label={t("host.progress")}>
             <div className="h-full rounded-full bg-[var(--green)]" style={{ width: `${toCollect ? Math.min(100, (collected / toCollect) * 100) : 0}%` }} />
           </div>
           </>}
           {statusWord && <p className="mt-2 font-semibold text-[var(--muted)]">{statusWord}</p>}
 
-          {v.status !== "closed" && (
+          {/* the sample has nobody to send a link to: its one action is to look at a friend's phone */}
+          {v.isDemo && v.status !== "closed" && friends[0] && (
+            <a href={`/r/${v.code}?as=guest&seat=${friends[0].seat}`} className="btn btn-primary mt-4 w-full text-lg">{t("demo.step4Btn", { name: nameOf(friends[0]) })}</a>
+          )}
+          {!v.isDemo && v.status !== "closed" && (
             <section className="mt-4">
               <button type="button" onClick={share} className="btn btn-primary w-full text-lg">{t("host.send")}</button>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -668,7 +710,7 @@ function HostRoom({ room }: { room: RoomApi }) {
                           <div className="mt-1.5 flex flex-wrap gap-2">
                             {p.state === "sent" && <button type="button" className="btn btn-primary btn-sm" onClick={() => settle("confirm_received", mm.id, nameOf(mm))}>{t("host.gotIt")}</button>}
                             {p.state === "sent" && <button type="button" className="btn btn-secondary btn-sm" onClick={() => room.send({ type: "reject_received", memberId: mm.id })}>{t("host.notReceived")}</button>}
-                            {p.state !== "sent" && owed > 0 && <button type="button" className="btn btn-secondary btn-sm" onClick={() => settle("mark_cash", mm.id, nameOf(mm))}>{t("host.cash")}</button>}
+                            {p.state !== "sent" && owed > 0 && !v.isDemo && <button type="button" className="btn btn-secondary btn-sm" onClick={() => settle("mark_cash", mm.id, nameOf(mm))}>{t("host.cash")}</button>}
                             {p.state !== "sent" && owed > 0 && !v.isDemo && (
                               <a className="btn btn-secondary btn-sm" target="_blank" rel="noopener" href={`https://wa.me/?text=${encodeURIComponent(t("host.remindText", { name: nameOf(mm), place: v.restaurant || t("guest.theRestaurant"), amount: money(owed), link }))}`}>{t("host.remind")}</a>
                             )}
@@ -690,13 +732,14 @@ function HostRoom({ room }: { room: RoomApi }) {
                 <button type="submit" disabled={!newSeat.trim()} className="btn btn-secondary shrink-0">{t("table.addFriend")}</button>
               </form>
             )}
+            {editable && <div className="px-3"><NameLimit value={newSeat} /></div>}
           </section>
           <p className="mt-2 text-[15px] text-[var(--muted)]">{t("host.yourPart", { amount: money(hostTotal) })}</p>
           </>}
         </div>
 
         <aside className="min-w-0">
-          <section className="card mt-4 lg:mt-12" aria-labelledby="kp-billh">
+          <section className="card mt-4" aria-labelledby="kp-billh">
             <div className="flex items-baseline justify-between gap-2 px-4 pt-3">
               <h2 id="kp-billh" className="text-lg font-bold">{t("host.bill")}</h2>
               <SyncDot room={room} />
@@ -704,7 +747,17 @@ function HostRoom({ room }: { room: RoomApi }) {
             {editable && <p className="px-4 text-[15px] text-[var(--muted)]">{t("host.billHint")}</p>}
             <ul className="mt-1 divide-y divide-[var(--line)]">
               {v.items.map((it) => {
-                const who = v.claims.filter((c) => c.itemId === it.id).map((c) => v.members.find((x) => x.id === c.memberId)).filter(Boolean).map((x) => nameOf(x!));
+                // a friend who said "I had more" shows it here: "Ravi 2 of 3, Priya 1 of 3", so the host sees why shares moved
+                const cls = v.claims.filter((c) => c.itemId === it.id);
+                const W = cls.reduce((a, c) => a + c.weight, 0);
+                const uneven = cls.some((c) => c.weight !== cls[0].weight);
+                const who = cls.flatMap((c) => {
+                  const x = v.members.find((mm) => mm.id === c.memberId);
+                  if (!x) return [];
+                  if (!uneven) return [nameOf(x)];
+                  const n = countOf(c.weight, W, it.qty);
+                  return [`${nameOf(x)} (${n != null && it.qty > 1 ? t("host.hadN", { n, of: it.qty }) : t(c.weight === 1 ? "host.shareOne" : "host.sharesN", { n: c.weight })})`];
+                });
                 return (
                   <li key={it.id}>
                     <button type="button" disabled={!editable} onClick={() => setEditing(it.id)} className="flex min-h-12 w-full items-start gap-3 px-4 py-2 text-left hover:bg-[var(--hover)] disabled:hover:bg-transparent">

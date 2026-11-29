@@ -14,6 +14,7 @@ import { Money, Printer } from "../art";
 import { Tiffin, tiffinInk } from "../khata/art";
 import { usePrefs } from "../Prefs";
 import { AppHeader, BottomBar, DemoGuide, MissingDraft, Sheet, StepHeader, useSnack } from "../ui";
+import { ContinueBill } from "./Bills";
 import { useDraft } from "./useDraft";
 
 /** Ids that stay the same each time a growing scan is parsed again, so lines already shown do not jump. */
@@ -73,13 +74,13 @@ function readParts(read: BillRead, stable: Stable) {
 }
 
 /** Put a scan's lines on the draft: earlier copies of the same scan are replaced, everything else is kept. */
-function mergeParsed(d: Draft, parts: { p: { restaurant: string; total: number | null; subtotal: number | null }; items: Item[]; charges: Charge[] }, stable: Stable): Draft {
+function mergeParsed(d: Draft, parts: { p: { restaurant: string; total: number | null; subtotal: number | null }; items: Item[]; charges: Charge[] }, stable: Stable, restaurant?: string): Draft {
   const mine = new Set(stable.items);
   const mineC = new Set(stable.charges);
   const kept = new Set(parts.items.map((i) => i.id));
   return {
     ...d,
-    restaurant: d.restaurant || parts.p.restaurant,
+    restaurant: restaurant ?? (d.restaurant || parts.p.restaurant),
     printedTotal: parts.p.total ?? d.printedTotal ?? parts.p.subtotal,
     items: [...d.items.filter((i) => !mine.has(i.id)), ...parts.items],
     charges: [...d.charges.filter((c) => !mineC.has(c.id)), ...parts.charges],
@@ -171,6 +172,8 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
   const [, bump] = useState(0);
   const meta = useRef(new Map<string, LineMeta>());
   const lastScan = useRef<{ file: Blob; stable: Stable } | null>(null);
+  /** the restaurant name as the phone read it, so Gemini can replace it but never a name the person typed */
+  const phonePlace = useRef("");
   const quickRef = useRef<HTMLTextAreaElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
@@ -256,7 +259,11 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
         const l = photo.lines[parts.src.get(it.id) ?? -1];
         if (l) meta.current.set(it.id, { crop: cropLine(photo.canvas, l.box), low: l.numConf < 70 || parts.shaky.has(it.id), source: "phone" });
       }
-      replace((x) => mergeParsed(x, parts, stable));
+      replace((x) => {
+        const next = mergeParsed(x, parts, stable);
+        if (!x.restaurant) phonePlace.current = next.restaurant;
+        return next;
+      });
       if (!rescan) setPhotos((n) => n + 1);
       learn(parts.items.map((i) => i.name));
       if (lang === "eng" && photo.nonAscii > 0.15 && photo.meanConf < 70) setHindiHint(true);
@@ -306,7 +313,10 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
       setGeminiRead(last.file);
       setHindiHint(false);
       setHardScan(false);
-      replace((x) => mergeParsed(x, parts, last.stable));
+      // Gemini read the whole photo again, so its name for the place replaces what the phone made of it, unless
+      // the person typed one themselves after the phone read
+      const typed = before.restaurant.trim() && before.restaurant !== phonePlace.current ? before.restaurant : null;
+      replace((x) => mergeParsed(x, parts, last.stable, typed ?? (j.restaurant?.trim() || "")));
       learn(parts.items.map((i) => i.name));
     } catch {
       if (!ask.stopped) setErr(navigator.onLine === false ? t("gemini.offline") : t("gemini.fail"));
@@ -349,6 +359,14 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, mode]);
+
+  // a new bill gets its own address as soon as its first line lands, so a reload, Back or a closed tab finds it again
+  const hasLines = !!d && (d.items.length > 0 || d.charges.length > 0);
+  useEffect(() => {
+    if (mode !== "new" || !hasLines || !d || window.location.pathname !== "/") return;
+    window.history.replaceState(window.history.state, "", `/bill/${encodeURIComponent(d.id)}/edit`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, hasLines]);
 
   // arriving on the edit page from a new bill's "Next": go straight on, leaving this page as Back's target
   useEffect(() => {
@@ -400,14 +418,16 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
   const preview = parseQuickAll(quick);
   const previewN = preview.lines.length + preview.charges.length;
   const addQuick = () => {
-    const { lines: parsed, charges: typedCharges, total: typedTotal, unread: bad } = parseQuickAll(quick);
+    const { lines: parsed, charges: typedCharges, total: typedTotal, unread: bad, restaurant } = parseQuickAll(quick);
+    // the restaurant's name typed as the bill's first line fills the Restaurant field, if it is still empty
+    const place = restaurant && !d.restaurant.trim() ? restaurant : "";
     setUnread(bad);
-    if (!parsed.length && !typedCharges.length && typedTotal == null) return;
+    if (!parsed.length && !typedCharges.length && typedTotal == null && !place) return;
     // taxes, service and discounts typed with the dishes are charges, split by what each person had; a typed
     // Grand Total becomes the bill's total, so the lines are checked against it
     update((x) => {
       const items = [...x.items, ...parsed.map((p) => ({ id: uid(), ...p }))];
-      return { ...x, items, charges: [...x.charges, ...chargeLines(items, typedCharges)], printedTotal: typedTotal ?? x.printedTotal };
+      return { ...x, restaurant: place || x.restaurant, items, charges: [...x.charges, ...chargeLines(items, typedCharges)], printedTotal: typedTotal ?? x.printedTotal };
     });
     if (typedTotal != null) setGt(null);
     learn(parsed.map((p) => p.name));
@@ -479,6 +499,7 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
         <div className="min-w-0">
           {mode === "new" && empty ? (
             <section className="pt-6 lg:pt-12">
+              <ContinueBill />
               <h1 className="display text-[2.15rem] leading-[1.1] sm:text-5xl">{t("home.title")}</h1>
               <p className="mt-3 text-lg text-[var(--muted)]">{t("home.sub")}</p>
               <div className="mt-6 grid gap-2 sm:max-w-md">
@@ -640,8 +661,8 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
               <button type="button" onClick={addQuick} disabled={!previewN && preview.total == null} className="btn btn-primary mt-3 w-full">{previewN > 1 ? t("type.addN", { n: previewN }) : t("type.add")}</button>
             </section>
           )}
-          {!typing && !empty && !demo && <HowItWorks className="mt-4 hidden lg:mt-14 lg:block" />}
-          {empty && <HowItWorks className="mt-8 lg:mt-14" />}
+          {!typing && !empty && !demo && <HowItWorks gemini={reader} className="mt-4 hidden lg:mt-14 lg:block" />}
+          {empty && <HowItWorks gemini={reader} className="mt-8 lg:mt-14" />}
           {install && !demo && (
             <div className="card mt-4 p-4" role="note">
               <p className="font-bold">{t("install.title")}</p>
@@ -684,10 +705,10 @@ function CameraIcon() {
 }
 
 /** Three plain steps, so a first-time visitor knows what happens after the photo. */
-function HowItWorks({ className = "" }: { className?: string }) {
+function HowItWorks({ className = "", gemini = false }: { className?: string; gemini?: boolean }) {
   const { t } = usePrefs();
   const steps = [
-    { k: "how.1", s: "how.1b" },
+    { k: "how.1", s: gemini ? "how.1bGemini" : "how.1b" },
     { k: "how.2", s: "how.2b" },
     { k: "how.3", s: "how.3b" },
   ] as const;

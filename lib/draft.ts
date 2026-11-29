@@ -66,6 +66,12 @@ export async function saveDraft(d: Draft) {
   return r;
 }
 export const loadDraft = (id: string) => run<Draft | undefined>("drafts", "readonly", (s) => s.get(id));
+export const deleteDraft = (id: string) => run<undefined>("drafts", "readwrite", (s) => s.delete(id));
+/** This phone's own bills with at least one line, newest first. The sample bill is not one of them. */
+export async function listDrafts(): Promise<Draft[]> {
+  const all = await run<Draft[]>("drafts", "readonly", (s) => s.getAll());
+  return all.filter((d) => !d.demo && !d.id.startsWith("demo") && (d.items?.length || d.charges?.length)).sort((a, b) => b.updatedAt - a.updatedAt);
+}
 export const kvGet = <T,>(k: string) => run<T | undefined>("kv", "readonly", (s) => s.get(k));
 export const kvSet = (k: string, v: unknown) => run<IDBValidKey>("kv", "readwrite", (s) => s.put(v, k));
 

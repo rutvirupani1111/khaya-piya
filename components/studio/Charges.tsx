@@ -12,7 +12,7 @@ import { errText } from "@/lib/words";
 import { Money } from "../art";
 import { Tiffin, tiffinInk } from "../khata/art";
 import { usePrefs } from "../Prefs";
-import { AppHeader, BottomBar, DemoGuide, MissingDraft, PersonBadge, Sheet, StepHeader, Tick, badgesFor, useSnack } from "../ui";
+import { AppHeader, BottomBar, DemoGuide, MissingDraft, PersonBadge, Sheet, StepHeader, Tick, badgesFor } from "../ui";
 import { detachGroup } from "./Counter";
 import { useDraft } from "./useDraft";
 
@@ -35,7 +35,6 @@ export function Charges({ localId }: { localId: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [tried, setTried] = useState(false);
-  const snack = useSnack();
   useEffect(() => {
     kvGet<{ vpa: string; payee: string }>("host").then((h) => { if (h) { setVpa((v) => v || h.vpa); setPayee((p) => p || h.payee); } }).catch(() => {});
   }, []);
@@ -64,6 +63,12 @@ export function Charges({ localId }: { localId: string }) {
   const openRoom = async () => {
     setTried(true);
     setErr("");
+    if (ok && !formReady) {
+      // the field that is missing may sit under the bottom bar on a phone: bring it up and put the cursor in it
+      const el = document.getElementById(!payee.trim() || payeeBad ? "kp-payee" : "kp-vpa");
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      (el as HTMLInputElement | null)?.focus({ preventScroll: true });
+    }
     if (!ok || !formReady) return;
     setBusy(true);
     try {
@@ -91,7 +96,7 @@ export function Charges({ localId }: { localId: string }) {
       const names = p.itemIds.map(dishName);
       return (
         <div className="notice notice-warn">
-          <p>{t(p.itemIds.length === 1 ? "prob.unclaimedOne" : "prob.unclaimed", { n: p.itemIds.length, list: names.slice(0, 4).join(", ") + (names.length > 4 ? "…" : "") })}</p>
+          <p>{t(p.itemIds.length === 1 ? "prob.unclaimedOne" : "prob.unclaimed", { n: p.itemIds.length, list: names.length > 4 ? `${names.slice(0, 4).join(", ")} ${t("list.more", { n: names.length - 4 })}` : names.join(", ") })}</p>
           <Link href={`/bill/${d.id}`} className="btn btn-secondary btn-sm mt-2 bg-transparent">{t("prob.assign")}</Link>
         </div>
       );
@@ -184,15 +189,16 @@ export function Charges({ localId }: { localId: string }) {
                 const p = bill.perMember[mm.id];
                 const coins = bill.bonuses.filter((b) => b.memberId === mm.id);
                 return (
-                  <li key={mm.id} className="card p-3">
-                    <div className="flex items-center gap-2">
-                      <PersonBadge seat={mm.seat} label={badges[mm.id]} />
-                      <span className="wrap-any clamp-2 min-w-0 flex-1 font-semibold leading-snug" title={mm.name}>{nameOf(mm.id)}</span>
-                      <span className="num shrink-0 text-xl font-bold">{money(p?.total ?? 0)}</span>
-                    </div>
-                    <details className="mt-1 text-[15px]">
-                      <summary className="tap flex cursor-pointer items-center text-[var(--muted)]">{t("charges.details")}</summary>
-                      <ul className="space-y-0.5">
+                  <li key={mm.id} className="card">
+                    {/* the whole row opens the breakdown: what this person had, and their part of each charge */}
+                    <details className="group">
+                      <summary aria-label={`${nameOf(mm.id)}, ${money(p?.total ?? 0)}. ${t("charges.details")}`} className="tap flex cursor-pointer list-none items-center gap-2 rounded-[inherit] p-3 hover:bg-[var(--hover)] [&::-webkit-details-marker]:hidden">
+                        <PersonBadge seat={mm.seat} label={badges[mm.id]} />
+                        <span className="wrap-any clamp-2 min-w-0 flex-1 font-semibold leading-snug" title={mm.name}>{nameOf(mm.id)}</span>
+                        <span className="num shrink-0 text-xl font-bold">{money(p?.total ?? 0)}</span>
+                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0 opacity-60 transition-transform group-open:rotate-90"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                      </summary>
+                      <ul className="space-y-0.5 px-3 pb-3 text-[15px]">
                         {(p?.lines ?? []).map((l) => (
                           <li key={l.itemId} className="flex justify-between gap-2"><span className="wrap-any min-w-0">{dishName(l.itemId)}{l.of > l.weight ? ` (${l.weight}/${l.of})` : ""}</span><Money p={l.share} className="num shrink-0" /></li>
                         ))}
@@ -201,7 +207,7 @@ export function Charges({ localId }: { localId: string }) {
                           return <li key={cid} className="flex justify-between gap-2 text-[var(--muted)]"><span className="wrap-any min-w-0">{c ? labelOf(c) : t("charges.roundoff")}</span><Money p={a} sign className="num shrink-0" /></li>;
                         })}
                       </ul>
-                      {coins.length > 0 && <p className="mt-1 text-sm text-[var(--muted)]">{t("charges.rounding", { n: coins.length, list: coins.map((c) => c.label).join(", ") })}</p>}
+                      {coins.length > 0 && <p className="px-3 pb-3 text-sm text-[var(--muted)]">{t("charges.rounding", { n: coins.length, list: coins.map((c) => c.label).join(", ") })}</p>}
                     </details>
                   </li>
                 );
@@ -257,7 +263,7 @@ export function Charges({ localId }: { localId: string }) {
         <aside className="min-w-0 lg:sticky lg:top-4">
           <section className="card mt-6 p-4 lg:mt-10" aria-labelledby="kp-send">
             <h2 id="kp-send" className="text-lg font-bold">{t("send.title")}</h2>
-            <p className="mt-0.5 text-[15px] text-[var(--muted)]">{d.demo ? t("send.subDemo") : t("send.sub")}</p>
+            {!d.demo && <p className="mt-0.5 text-[15px] text-[var(--muted)]">{t("send.sub")}</p>}
             <label htmlFor="kp-payee" className="mt-3 block font-semibold">{t("room.payee")}</label>
             <input id="kp-payee" value={payee} maxLength={40} onChange={(e) => setPayee(e.target.value.slice(0, 40))} aria-invalid={payeeBad || (tried && !payee.trim())} aria-describedby="kp-payee-hint" className="field mt-1" autoComplete="name" placeholder={d.demo ? DEMO_HOST : undefined} />
             <p id="kp-payee-hint" className={`mt-1 text-sm ${payeeBad ? "font-semibold text-[var(--error)]" : "text-[var(--muted)]"}`}>{payeeBad ? t("room.payeeBad") : t("room.payeeHint")}</p>
@@ -292,12 +298,11 @@ export function Charges({ localId }: { localId: string }) {
       <AnimatePresence>
         {open && (
           <ChargeSheet key={open} d={d} gapNow={bill.diff} chargeId={open} labelOf={labelOf} onClose={() => setOpen(null)} update={update}
-            onRemoved={(name) => snack.show(t("charges.removed", { name }), undo)} />
+            onRemoved={() => {}} />
         )}
       </AnimatePresence>
       <AnimatePresence>{adding && <AddChargeSheet d={d} gapNow={bill.diff} onClose={() => setAdding(false)} update={update} />}</AnimatePresence>
       <AnimatePresence>{totalSheet && <TotalSheet d={d} computed={bill.computedTotal - bill.autoRoundoff} onClose={() => setTotalSheet(false)} update={update} />}</AnimatePresence>
-      {snack.node}
     </main>
   );
 }

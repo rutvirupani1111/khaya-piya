@@ -48,7 +48,7 @@ export function badgesFor(people: { id: string; name: string }[]): Record<string
 export function PersonBadge({ seat, label, size = 28 }: { seat: number; label: string; size?: number }) {
   const c = ink(seat);
   return (
-    <span aria-hidden="true" className="inline-grid shrink-0 place-items-center rounded-full font-bold leading-none" style={{ width: size, height: size, background: c.fill, color: c.on, fontSize: label.length > 1 ? size * 0.38 : size * 0.46 }}>
+    <span aria-hidden="true" className="inline-grid shrink-0 place-items-center rounded-full font-bold leading-none" style={{ width: size, height: size, background: c.badge, color: c.on, fontSize: label.length > 1 ? size * 0.38 : size * 0.46 }}>
       {label}
     </span>
   );
@@ -58,11 +58,12 @@ export function PersonBadge({ seat, label, size = 28 }: { seat: number; label: s
 export function AppHeader({ className = "" }: { className?: string }) {
   return (
     <header className={`flex items-center justify-between gap-2 py-2 ${className}`}>
-      <Link href="/" className="tap inline-flex items-center gap-2 rounded-lg pr-1">
-        <Logo />
-        <span className="display text-2xl leading-none">KhayaPiya</span>
+      {/* on a phone the mark steps aside, so the name never runs under the language picker */}
+      <Link href="/" className="tap inline-flex min-w-0 items-center gap-2 rounded-lg pr-1">
+        <span className="shrink-0 max-[399px]:hidden"><Logo /></span>
+        <span className="display min-w-0 truncate text-2xl leading-[1.25] max-[359px]:text-[1.375rem]">KhayaPiya</span>
       </Link>
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2">
         <LangSelect />
         <SettingsMenu />
       </div>
@@ -257,4 +258,11 @@ export function Tick({ size = 18 }: { size?: number }) {
       <path d="M5 9.4 7.8 12 13 6.4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
+}
+
+/** Under a name field: once the name reaches the 24-letter limit, say so, so it is never cut off without a word. */
+export function NameLimit({ value, max = 24 }: { value: string; max?: number }) {
+  const { t } = usePrefs();
+  if (value.length < max) return null;
+  return <p role="status" className="mt-1 text-sm text-[var(--muted)]">{t("name.max")}</p>;
 }

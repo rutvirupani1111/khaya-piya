@@ -42,7 +42,15 @@ const CHARGE_RX: [RegExp, ChargeKind][] = [
 ];
 // whole words only: "table" must not hide "Vegetable Biryani", nor "date" a "Dates shake"
 const IGNORE = /\b(?:gstin|fssai|table(?:\s*no)?|waiter|steward|date|time|thank(?:s| you)?|visit again|bill\s*no|invoice|cashier|ph|phone|mob(?:ile)?|address|kot|covers|pax)\b/i;
-const GRAND = /grand\s*total|net\s*(?:amount|payable)|total\s*(?:payable|amount|due)|amount\s*payable|bill\s*total/i;
+const GRAND = /grand\s*total|net\s*(?:amount|amt|payable|total)|total\s*(?:payable|amount|amt|due|bill)|amount\s*(?:payable|due)|bill\s*(?:total|amount|amt)|^\W*(?:payable|to\s*pay)\b/i;
+/** A line that sums something up ("Food Total", "Amount", "Net"): a total or a sub total, never a dish. */
+const TOTALISH = /\b(?:total|amount|amt|payable|net)\b/i;
+/** "Total Qty 9", "Total Items 4": a count, not money. */
+const COUNT_TOTAL = /\btotal\s*(?:qty|quantity|items?|nos?)\b|\b(?:qty|quantity|items?)\s*total\b|^\W*no\.?\s*of\s*items\b/i;
+/** A typed or pasted line about the bill, not on it: "Table 7", "Date 29/11", "GSTIN ...", "Bill No 42", "KOT 12", "Cash 2000". */
+const TYPED_IGNORE = /^\W*(?:gstin|gst\s*no|fssai|table(?:\s*no)?|tbl|waiter|steward|captain|date|dt|time|thank(?:s| you)?|visit again|bill\s*no|bill\s*#|invoice|inv\s*no|order\s*no|cashier|ph|phone|tel|mob(?:ile)?|address|kot|covers|pax|guests?|cash|change|tender(?:ed)?|card|upi|paid\s*by|balance)\b/i;
+/** The column heads printed above the dishes: "Item Qty Rate Amount", "Particulars Qty Amt". */
+const HEADER = /^\W*(?:s\.?\s*no\.?|sr\.?\s*no\.?|sl\.?\s*no\.?|#)?\s*(?:item|items|particulars|description|dish(?:es)?)\b(?:.*\b(?:qty|rate|amount|amt|price|total)\b)?\s*$/i;
 const SUBTOTAL = /sub\s*-?\s*total/i;
 /** The kind of charge a line names (CGST, VAT, service, discount...), or null for a dish. */
 export function chargeKind(head: string): ChargeKind | null {
@@ -172,8 +180,12 @@ export type QuickCharge = { kind: ChargeKind; label: string; amount: number | nu
 
 const NUM = String.raw`(\d+(?:\.\d{1,2})?)`;
 const RS = String.raw`(?:₹|rs\.?|inr)?\s*`;
-/** "Garlic Naan 4 x 60": a name, then how many at what rate. */
-const NAME_QTY_RATE = new RegExp(String.raw`^(.+?)\s+(\d{1,2})\s*[xX×*]\s*${RS}${NUM}$`, "i");
+/** "Garlic Naan 4 x 60", "Butter Naan x4 @ 60", "Coke 2 @ 45", "Irani Chai 3 x 40 = 120": how many at what rate, maybe with the line total. */
+const NAME_QTY_RATE = new RegExp(String.raw`^(.+?)\s+(?:[xX×*]\s?)?(\d{1,2})\s*(?:[xX×*]\s*@?|@)\s*${RS}${NUM}(?:\s*[=:]?\s*${RS}${NUM})?$`, "i");
+/** "Lassi @ 90": one, at this price. */
+const NAME_AT = new RegExp(String.raw`^(.+?)\s*@\s*${RS}${NUM}$`, "i");
+/** "Butter Naan x4 240": the count after an "x", then the line total ("each" at the end makes it the rate). */
+const NAME_XQTY_AMOUNT = new RegExp(String.raw`^(.+?)\s+[xX×*]\s?(\d{1,2})\s+${RS}${NUM}\s*(each|ek|har)?$`, "i");
 /** "Bun Maska 2 60.00 120.00", copied from a printed bill: name, how many, rate, line total. */
 const NAME_QTY_RATE_AMOUNT = new RegExp(String.raw`^(.+?)\s+(\d{1,2})\s+${RS}${NUM}\s+${RS}${NUM}$`, "i");
 /** "Paneer Tikka 1 280": name, how many, line total ("each" at the end makes the number the rate). */
@@ -202,7 +214,11 @@ function quickLine(s: string): QuickLine | null {
   };
   const p = (n: string) => Math.round(Number(n) * 100);
   let m = s.match(NAME_QTY_RATE);
-  if (m) return done(m[1], Number(m[2]), p(m[3]) * Number(m[2]));
+  if (m) return done(m[1], Number(m[2]), m[4] ? p(m[4]) : p(m[3]) * Number(m[2]));
+  m = s.match(NAME_AT);
+  if (m) return done(m[1], 1, p(m[2]));
+  m = s.match(NAME_XQTY_AMOUNT);
+  if (m) return done(m[1], Number(m[2]), m[4] ? p(m[3]) * Number(m[2]) : p(m[3]));
   m = s.match(NAME_QTY_RATE_AMOUNT);
   if (m && Number(m[2]) >= 1 && Number(m[2]) <= 20) return done(m[1], Number(m[2]), p(m[4]));
   // a count of 20 or less right before the amount is a quantity; "Chicken 65 320" keeps its 65
@@ -220,26 +236,39 @@ function quickLine(s: string): QuickLine | null {
   return null;
 }
 
-type Row = { t: "item"; line: QuickLine } | { t: "charge"; c: QuickCharge } | { t: "total" | "subtotal" | "plain"; amount: number };
+type Row = { t: "item"; line: QuickLine } | { t: "charge" | "taxsum"; c: QuickCharge } | { t: "total" | "subtotal" | "plain"; amount: number };
+const TAX_KINDS = new Set<ChargeKind>(["cgst", "sgst", "utgst", "igst", "vat"]);
+const PLACE = /\b(?:hotel|restaurant|resto|caf[eé]|dhaba|bhavan|bhawan|bar|kitchen|grill|eatery|canteen|mess|sweets|bakery|lounge|bistro|house|inn|corner|palace|vihar|bhojanalaya|mahal|darbar|caterers|foods?|biryani|pub|brewery|udupi)\b/i;
+/** "Hotel Saravana Bhavan", "SHREE SAGAR": a line that names a place, not a dish typed without its price. */
+function isPlaceName(s: string) {
+  const letters = s.replace(/[^\p{L}]/gu, "");
+  return PLACE.test(s) || (letters.length >= 4 && letters === letters.toUpperCase() && letters !== letters.toLowerCase());
+}
+const TAX_SUM =/^\W*(?:total\s+(?:gst|cgst|sgst|igst|tax(?:es)?|vat)|(?:gst|cgst|sgst|igst|tax(?:es)?|vat)\s+total)\b/i;
 
 /** One typed line: a tax, service, discount, round-off or total line (read with the photo reader's words), or a dish. */
 function quickRow(part: string): Row | "unread" | null {
-  const s = part.trim().replace(/\/-$/, "").replace(/\s+/g, " ");
+  // a serial number in front ("1. Tandoori Roti", "2) Dal") is not part of the name
+  const s = part.trim().replace(/\/-$/, "").replace(/\s+/g, " ").replace(/^\d{1,3}\s*[.)]\s*(?=\p{L})/u, "");
   if (!s) return null;
+  if (TYPED_IGNORE.test(s) || HEADER.test(s) || COUNT_TOTAL.test(s)) return null;
   // "CGST 2.5%": a percent at the very end is not an amount
   const m = /%\s*$/.test(s) ? null : s.match(TAIL);
   const head = (m ? s.slice(0, m.index) : s).trim().replace(/[.:=\-–]+$/, "").trim();
   const amount = m ? (m[1] ? -1 : 1) * Math.round(Number(m[2]) * 100) : null;
   if (SUBTOTAL.test(head)) return amount != null ? { t: "subtotal", amount: Math.abs(amount) } : "unread";
   if (GRAND.test(head)) return amount != null ? { t: "total", amount: Math.abs(amount) } : "unread";
-  if (/^total$/i.test(head)) return amount != null ? { t: "plain", amount: Math.abs(amount) } : "unread";
-  const kind = chargeKind(head);
+  // "Total GST 44" is the taxes summed: kept only when the separate tax lines are not typed too
+  const taxSum = TAX_SUM.test(head);
+  const kind = chargeKind(head) ?? (taxSum ? "cgst" : null);
+  // "Food Total", "Total (incl. GST)", "Amount", "Net": a sum, never a dish. "Discount Amount 100" is still a discount.
+  if (!taxSum && (/\btotal\b/i.test(head) || (!kind && TOTALISH.test(head)))) return amount != null ? { t: "plain", amount: Math.abs(amount) } : null;
   if (kind) {
     const pm = head.match(/@?\s*(\d+(?:\.\d+)?)\s*%/);
     const percentBp = pm ? Math.round(Number(pm[1]) * 100) : undefined;
     if (amount == null && percentBp == null) return "unread";
     const signed = amount == null ? null : kind === "discount" ? -Math.abs(amount) : kind === "roundoff" ? amount : Math.abs(amount);
-    return { t: "charge", c: { kind, label: clipName(head, 30), amount: signed, percentBp } };
+    return { t: taxSum ? "taxsum" : "charge", c: { kind, label: clipName(head, 30), amount: signed, percentBp } };
   }
   const line = quickLine(s);
   return line ? { t: "item", line } : "unread";
@@ -251,18 +280,27 @@ function quickRow(part: string): Row | "unread" | null {
  * total and "Sub Total" is left out. A comma inside a number ("1,250" or "1,25,000") is a thousands mark, never a
  * new dish. Anything that cannot be read comes back in `unread`, so the screen can show it instead of dropping it.
  */
-export function parseQuickAll(text: string): { lines: QuickLine[]; charges: QuickCharge[]; total: number | null; unread: string[] } {
+export function parseQuickAll(text: string): { lines: QuickLine[]; charges: QuickCharge[]; total: number | null; unread: string[]; restaurant: string } {
   const lines: QuickLine[] = [];
   const charges: QuickCharge[] = [];
+  const taxSums: QuickCharge[] = [];
   const unread: string[] = [];
+  let restaurant = "";
+  let first = true;
   let grand: number | null = null;
   let plainBefore: number | null = null;
   let plainAfter: number | null = null;
   const joined = normaliseDigits(text).replace(/(\d),(?=\d{3}(?!\d)|\d{2},\d)/g, "$1");
   for (const part of joined.split(/[,\n;]/)) {
+    if (!part.trim()) continue;
     const r = quickRow(part);
+    const wasFirst = first;
+    first = false;
     if (!r) continue;
-    if (r === "unread") unread.push(part.trim().slice(0, 60));
+    // a printed bill starts with the restaurant's name: a first line of words with no amount that reads like a place
+    if (r === "unread" && wasFirst && !/\d/.test(part) && isPlaceName(part)) restaurant = clipName(part.trim(), 60);
+    else if (r === "unread") unread.push(part.trim().slice(0, 60));
+    else if (r.t === "taxsum") taxSums.push(r.c);
     else if (r.t === "item") lines.push(r.line);
     else if (r.t === "charge") charges.push(r.c);
     else if (r.t === "total") grand = r.amount;
@@ -271,10 +309,12 @@ export function parseQuickAll(text: string): { lines: QuickLine[]; charges: Quic
       else plainBefore = r.amount;
     }
   }
+  // "Total GST 44" under "CGST 22" and "SGST 22" would count the tax twice
+  if (!charges.some((c) => TAX_KINDS.has(c.kind))) charges.push(...taxSums);
   // a plain "Total" before the taxes is the sub total, unless it already counts them
   const items = lines.reduce((a, l) => a + l.amount, 0);
   const total = grand ?? plainAfter ?? (plainBefore != null && (!charges.length || plainBefore !== items) ? plainBefore : null);
-  return { lines, charges, total, unread };
+  return { lines, charges, total, unread, restaurant };
 }
 
 export function parseQuick(text: string): QuickLine[] {

@@ -1,5 +1,5 @@
 "use client";
-import { LazyMotion, domAnimation, MotionConfig } from "motion/react";
+import { LazyMotion, MotionConfig } from "motion/react";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { Key, Lang, Vars } from "@/lib/i18n";
@@ -97,7 +97,7 @@ export function Prefs({ lang: initial, dict: initialDict, children }: { lang: La
   }, []);
   return (
     <Ctx.Provider value={{ lang, t: (k, v) => word(k, v, dict), calm, setCalm, setLang, dark, toggleTheme, lite, fast }}>
-      <LazyMotion features={domAnimation}>
+      <LazyMotion features={loadMotion}>
         <MotionConfig reducedMotion={calm ? "always" : "never"}>{children}</MotionConfig>
       </LazyMotion>
     </Ctx.Provider>
@@ -107,16 +107,20 @@ export function Prefs({ lang: initial, dict: initialDict, children }: { lang: La
 const LANG_NAME: Record<Lang, string> = { en: "English", hi: "हिन्दी", hinglish: "Hinglish" };
 
 /** The language picker everyone already knows: a plain select, always in the header. */
+/** Sheets and toasts animate with features fetched after first paint; until then they simply appear. */
+const loadMotion = () => import("./motionFeatures").then((r) => r.default);
+
 export function LangSelect({ className = "" }: { className?: string }) {
   const { lang, setLang, t } = usePrefs();
   return (
-    <label className={`relative inline-flex items-center ${className}`}>
+    <label className={`relative inline-flex shrink-0 items-center ${className}`}>
       <span className="sr-only">{t("settings.lang")}</span>
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="pointer-events-none absolute left-2.5 opacity-70">
+      {/* below 360px the globe gives its room to the app's name */}
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="pointer-events-none absolute left-2.5 opacity-70 max-[359px]:hidden">
         <circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" strokeWidth="1.3" />
         <path d="M1.8 8h12.4M8 1.7c-2 2-2 10.6 0 12.6M8 1.7c2 2 2 10.6 0 12.6" fill="none" stroke="currentColor" strokeWidth="1.3" />
       </svg>
-      <select value={lang} onChange={(e) => setLang(e.target.value as Lang)} className="field-select tap rounded-full border border-current bg-transparent py-0 pl-8 pr-7 text-sm font-semibold">
+      <select value={lang} onChange={(e) => setLang(e.target.value as Lang)} className="field-select tap rounded-full border border-current bg-transparent py-0 pl-8 pr-7 text-sm font-semibold max-[359px]:pl-3">
         {LANGS.map((l) => (
           <option key={l} value={l}>{LANG_NAME[l]}</option>
         ))}
@@ -170,6 +174,10 @@ export function SettingsMenu() {
           <Link href="/khata" onClick={() => setOpen(false)} className="tap flex items-center justify-between rounded-lg px-3 font-semibold hover:bg-[var(--hover)]">
             {t("nav.khata")}
             <span className="text-sm font-normal text-[var(--muted)]">{t("nav.khataSub")}</span>
+          </Link>
+          <Link href="/bills" onClick={() => setOpen(false)} className="tap flex items-center justify-between rounded-lg px-3 font-semibold hover:bg-[var(--hover)]">
+            {t("nav.bills")}
+            <span className="text-sm font-normal text-[var(--muted)]">{t("nav.billsSub")}</span>
           </Link>
           <Link href="/" onClick={() => setOpen(false)} className="tap flex items-center rounded-lg px-3 font-semibold hover:bg-[var(--hover)]">{t("nav.newBill")}</Link>
           <div className="my-1 border-t border-[var(--line)]" />
