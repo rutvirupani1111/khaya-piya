@@ -67,8 +67,9 @@ with less motion, a day and night tubelight, keyboard-friendly sheets (Escape cl
 - Neon serverless Postgres (`@neondatabase/serverless`): HTTP queries, WebSocket transactions
 - `@simplewebauthn` for passkeys, `zod` for request validation, `qrcode-generator`
 - tesseract.js 5 loaded from jsDelivr only when a photo is picked
-- `@google/genai` (Gemini API free tier, `gemini-3.6-flash` with `gemini-3.5-flash-lite` as fallback), called only
-  from `POST /api/bill/read` so the key never reaches the phone
+- `@google/genai` (Gemini API free tier, `gemini-3.5-flash-lite` with `gemini-3.6-flash` as fallback; on the free
+  tier Flash-Lite answers in about a second and Flash took over half a minute), called only from `POST /api/bill/read`
+  so the key never reaches the phone. `GEMINI_MODEL` and `GEMINI_FALLBACK_MODEL` swap either one.
 - Vercel (Hobby) with one daily cron that deletes expired rooms
 
 ## Run it yourself, free
@@ -84,7 +85,9 @@ Everything fits in free tiers: a Neon free project, Vercel Hobby and a GitHub re
    - `IP_SALT`: any long random string (IPs are only ever stored as salted daily hashes)
    - `GEMINI_API_KEY` (optional): a free key from [Google AI Studio](https://aistudio.google.com/apikey), no card.
      Without it the Counter simply never offers Gemini. `GEMINI_DAILY_CAP` (optional, default 200) caps reads for
-     the whole app per day; set it from AI Studio's rate-limit view for the project. Each phone gets 10 a day.
+     the whole app per day; set it from AI Studio's rate-limit view for the project. Each internet connection (IP)
+     gets 10 a day, so phones sharing one mobile network IP share those 10. Vercel gives a new environment variable
+     only to the next deployment: after adding or removing the key, redeploy.
 3. **Run.** `pnpm install` then `pnpm dev` (port 3712).
 4. **Deploy.** Import the repo into Vercel (Hobby), add the same environment variables, deploy.
    `vercel.json` sets the Singapore region and the daily cron. Passkeys use the site's own host name, so they

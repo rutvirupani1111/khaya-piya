@@ -89,6 +89,10 @@ export function cleanRead(raw: unknown): BillRead | null {
     lines.push({ name, qty, unitPaise: unit != null && unit > 0 && unit <= amount ? unit : null, amountPaise: amount });
     if (lines.length >= MAX_LINES) break;
   }
+  // A reply in rupees instead of paise is self-consistent (its total matches too) and would print every dish at a
+  // hundredth of its price. A dish under Rs 5 is rare on a restaurant bill; most of them under Rs 5 means the model
+  // answered in rupees. Such a read is refused, so the next model gets a go, never rescaled.
+  if (lines.length && lines.filter((l) => l.amountPaise < 500).length * 2 > lines.length) return null;
   const charges: ReadCharge[] = [];
   for (const x of r.data.charges) {
     const c = RawCharge.safeParse(x);

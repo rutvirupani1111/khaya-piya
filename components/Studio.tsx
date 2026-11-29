@@ -293,10 +293,12 @@ export function Counter({ demo = false, localId = null, reader = false }: { demo
   // the last photo read badly on the phone (low confidence, or no lines at all): Gemini may be offered for it
   const [hardScan, setHardScan] = useState(false);
   const [askSheet, setAskSheet] = useState(false);
-  // the photo Gemini has already read, so it is not offered for the same photo twice
+  // the photo Gemini has already read (or cannot read today), so it is not offered for the same photo twice
   const [geminiRead, setGeminiRead] = useState<Blob | null>(null);
   const askCtl = useRef<{ ctl: AbortController; stopped: boolean } | null>(null);
   const printTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const printerRef = useRef<HTMLDivElement>(null);
+  const stopRef = useRef<HTMLButtonElement>(null);
   const [progress, setProgress] = useState(0);
   const [band, setBand] = useState<{ done: number; of: number } | null>(null);
   const [thumb, setThumb] = useState<string | null>(null);
@@ -348,6 +350,15 @@ export function Counter({ demo = false, localId = null, reader = false }: { demo
     window.addEventListener("kp-install", check);
     return () => window.removeEventListener("kp-install", check);
   }, []);
+
+  // "Haan, bhejo" is tapped at the foot of the KOT, often a long scroll below the printer. While Gemini reads, the
+  // printer comes back into view so its "Gemini padh raha hai" shows, and focus waits on "Rok do" (the button that
+  // opened the sheet is gone by now, so focus would otherwise fall to the page).
+  useEffect(() => {
+    if (printing !== "asking") return;
+    printerRef.current?.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+    stopRef.current?.focus({ preventScroll: true });
+  }, [printing, calm]);
 
   // leaving the Counter drops a Gemini read still on its way and the lines still waiting to print
   useEffect(
@@ -463,6 +474,9 @@ export function Counter({ demo = false, localId = null, reader = false }: { demo
       if (!r.ok || !j || !Array.isArray(j.lines) || !Array.isArray(j.charges) || !j.lines.length) {
         // over the day's limit, or not readable: the lines stay as they are and the person types the fix
         setErr(j?.error || t("gemini.fail"));
+        // the day's reads are used up, Gemini is off, or it found no bill lines in this photo: asking again for the
+        // same photo cannot help, so the button goes away. A failed try (502) or a dropped network can be retried.
+        if (r.status === 429 || r.status === 503 || r.status === 422) setGeminiRead(last.file);
         quickRef.current?.focus();
         return;
       }
@@ -650,10 +664,10 @@ export function Counter({ demo = false, localId = null, reader = false }: { demo
         </div>
       </header>
 
-      <HowSteps demo={demo} className="lg:hidden" />
+      <HowSteps demo={demo} reader={reader} className="lg:hidden" />
 
       <section className={`teak relative mt-4 rounded-xl px-4 pt-6 shadow-lg transition-[padding] ${scrap ? "pb-16" : "pb-5"}`}>
-        <div className="relative mx-auto w-full max-w-[300px]">
+        <div ref={printerRef} className="relative mx-auto w-full max-w-[300px] scroll-mt-4">
           {/* the photo's thumbnail slides into the printer's paper slot */}
           <AnimatePresence>
             {thumb && (
@@ -677,7 +691,7 @@ export function Counter({ demo = false, localId = null, reader = false }: { demo
                 )}
               </div>
               {printing === "asking" && (
-                <button type="button" onClick={stopGemini} className="tap press mono mx-auto block px-3 text-xs font-semibold text-[#1B1A17] underline underline-offset-2">
+                <button ref={stopRef} type="button" onClick={stopGemini} className="tap press mono mx-auto block px-3 text-xs font-semibold text-[#1B1A17] underline underline-offset-2">
                   {t("gemini.stop")}
                 </button>
               )}
@@ -805,7 +819,7 @@ export function Counter({ demo = false, localId = null, reader = false }: { demo
       </div>
 
       <aside className="min-w-0 lg:sticky lg:top-6 lg:col-start-2 lg:row-start-1">
-      <HowSteps demo={demo} big className="hidden lg:block" />
+      <HowSteps demo={demo} reader={reader} big className="hidden lg:block" />
       <section className="mt-4">
         <label htmlFor="qt" className="hand text-xl">{t("counter.type")}</label>
         <textarea
@@ -884,7 +898,7 @@ function GeminiSheet({ onYes, onNo }: { onYes: () => void; onNo: () => void }) {
   const ref = useSheet<HTMLDivElement>(onNo);
   return (
     <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onNo}>
-      <m.div ref={ref} role="dialog" aria-modal="true" aria-labelledby="gemini-title" aria-describedby="gemini-body" tabIndex={-1} className="teak mx-auto w-full max-w-xl rounded-t-2xl p-4 outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+      <m.div ref={ref} role="dialog" aria-modal="true" aria-labelledby="gemini-title" aria-describedby="gemini-body" tabIndex={-1} className="teak mx-auto max-h-[92dvh] w-full max-w-xl overflow-y-auto overscroll-contain rounded-t-2xl p-4 outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
         <div className="kot torn-bottom relative rounded-t px-4 pb-6 pt-4 text-[#1B1A17] shadow-md">
           <div className="flex items-center gap-3">
             <SendChit size={40} />
@@ -969,12 +983,13 @@ function LinePad({ d, id, crop, onClose, onDone, update }: { d: Draft; id: strin
 
 /**
  * What this is, in three steps, for someone who has never seen it: a strip under the board on a phone, a full
- * chit beside the printer on a wide screen. The demo bill sits right there.
+ * chit beside the printer on a wide screen. The demo bill sits right there. With `reader` (Gemini switched on) the
+ * photo step says the photo stays on the phone unless you choose Gemini; without it, that it never leaves the phone.
  */
-function HowSteps({ demo, big = false, className = "" }: { demo: boolean; big?: boolean; className?: string }) {
+function HowSteps({ demo, reader = false, big = false, className = "" }: { demo: boolean; reader?: boolean; big?: boolean; className?: string }) {
   const { t } = usePrefs();
   const steps = [
-    { k: "how.1", sub: "how.1b", icon: <PhotoChit size={big ? 40 : 30} /> },
+    { k: "how.1", sub: reader ? "how.1bGemini" : "how.1b", icon: <PhotoChit size={big ? 40 : 30} /> },
     { k: "how.2", sub: "how.2b", icon: <Thali seat={3} name="T" size={big ? 42 : 30} /> },
     { k: "how.3", sub: "how.3b", icon: <Coin size={big ? 34 : 24} /> },
   ] as const;
