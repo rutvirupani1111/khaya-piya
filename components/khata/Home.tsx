@@ -314,9 +314,9 @@ export function HowItWorks({ initiallyOpen = true }: { initiallyOpen?: boolean }
     ["khata.step3", "thread"],
   ] as const;
   return (
-    <section className="kot mt-4 rounded-sm px-3 pb-1 pt-1 shadow-md" style={{ transform: "rotate(-0.4deg)" }}>
+    <section className="card mt-4 px-3 pb-1 pt-1">
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="tap flex w-full items-center justify-between gap-2 text-left">
-        <span className="display text-xl">{t("khata.how")}</span>
+        <span className="text-lg font-bold">{t("khata.how")}</span>
         <m.svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" animate={{ rotate: open ? 180 : 0 }} transition={snap}>
           <path d="M4 7l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </m.svg>
@@ -325,13 +325,10 @@ export function HowItWorks({ initiallyOpen = true }: { initiallyOpen?: boolean }
         {open && (
           <m.ol key="steps" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22 }} className="overflow-hidden">
             {steps.map(([k, icon], i) => (
-              <m.li key={k} initial={{ x: -10, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ delay: 0.05 + i * 0.07, duration: 0.2 }} className="flex items-start gap-3 border-t border-dashed border-[#1B1A1733] py-2">
-                <span className="relative grid size-11 shrink-0 place-items-center">
-                  <StepIcon kind={icon} />
-                  <span className="absolute -left-1 -top-1 grid size-5 place-items-center rounded-full bg-[#A61E1E] text-xs font-bold text-[#F6EED9]">{i + 1}</span>
-                </span>
+              <li key={k} className="flex items-start gap-3 border-t border-[var(--line)] py-2">
+                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[var(--chip-on)] text-sm font-bold text-[var(--chip-on-text)]" aria-hidden="true">{i + 1}</span>
                 <p className="pt-0.5 text-base leading-snug">{t(k)}</p>
-              </m.li>
+              </li>
             ))}
           </m.ol>
         )}

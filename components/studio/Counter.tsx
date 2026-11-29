@@ -35,18 +35,19 @@ function parsedParts(text: string, stable?: Stable) {
  * The bill's printed charges, at their printed amounts. VAT is a tax on alcohol, so it covers only the drinks;
  * when a bill has VAT and both kinds of line, GST covers only the food.
  */
-function chargeLines(items: Item[], printed: { kind: ChargeKind; label: string; amount: number }[], stable?: Stable): Charge[] {
+function chargeLines(items: Item[], printed: { kind: ChargeKind; label: string; amount: number | null; percentBp?: number }[], stable?: Stable): Charge[] {
   const drinkIds = items.filter((i) => i.kind === "drink").map((i) => i.id);
   const foodIds = items.filter((i) => i.kind !== "drink").map((i) => i.id);
   const hasVat = printed.some((c) => c.kind === "vat");
-  return printed.map(({ kind, label, amount }, k) => {
+  return printed.map(({ kind, label, amount, percentBp }, k) => {
     const gst = ["cgst", "sgst", "igst", "utgst"].includes(kind);
     return {
       id: stableId(stable?.charges, k),
       kind,
       label: label.slice(0, 30),
-      mode: "amount" as const,
-      value: kind === "roundoff" ? amount : Math.abs(amount),
+      // a typed "Service charge 10%" with no amount is kept as the percent
+      mode: amount == null ? ("percent" as const) : ("amount" as const),
+      value: amount == null ? percentBp ?? 0 : kind === "roundoff" ? amount : Math.abs(amount),
       scope: kind === "vat" && drinkIds.length ? drinkIds : gst && hasVat && drinkIds.length && foodIds.length ? foodIds : null,
       split: "proportional" as const,
       included: false,
@@ -397,11 +398,18 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
     quickRef.current?.focus();
   };
   const preview = parseQuickAll(quick);
+  const previewN = preview.lines.length + preview.charges.length;
   const addQuick = () => {
-    const { lines: parsed, unread: bad } = parseQuickAll(quick);
+    const { lines: parsed, charges: typedCharges, total: typedTotal, unread: bad } = parseQuickAll(quick);
     setUnread(bad);
-    if (!parsed.length) return;
-    update((x) => ({ ...x, items: [...x.items, ...parsed.map((p) => ({ id: uid(), ...p }))] }));
+    if (!parsed.length && !typedCharges.length && typedTotal == null) return;
+    // taxes, service and discounts typed with the dishes are charges, split by what each person had; a typed
+    // Grand Total becomes the bill's total, so the lines are checked against it
+    update((x) => {
+      const items = [...x.items, ...parsed.map((p) => ({ id: uid(), ...p }))];
+      return { ...x, items, charges: [...x.charges, ...chargeLines(items, typedCharges)], printedTotal: typedTotal ?? x.printedTotal };
+    });
+    if (typedTotal != null) setGt(null);
     learn(parsed.map((p) => p.name));
     // what could not be read stays in the box, so nothing typed is lost
     setQuick(bad.join("\n"));
@@ -459,13 +467,15 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
     setTimeout(() => quickRef.current?.focus(), 30);
   };
 
+  // on a laptop the sample has nothing for a second column: one centred column, the button at the end of the bill
+  const side = typing || !demo;
   return (
-    <main className="mx-auto min-h-dvh max-w-xl px-4 pb-36 lg:max-w-6xl lg:pb-16">
+    <main className={`mx-auto min-h-dvh max-w-xl px-4 pb-36 lg:pb-16 ${side ? "lg:max-w-6xl" : "lg:max-w-2xl"}`}>
       <AppHeader />
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={pickPhoto} />
       <input ref={galleryRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={pickPhoto} />
 
-      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-start lg:gap-10">
+      <div className={side ? "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-start lg:gap-10" : ""}>
         <div className="min-w-0">
           {mode === "new" && empty ? (
             <section className="pt-6 lg:pt-12">
@@ -485,7 +495,7 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
               <StepHeader step={1} />
               {demo && <DemoGuide at={1} onReset={resetDemo} />}
               <h1 className="display mt-4 text-3xl">{t("counter.title")}</h1>
-              <p className="mt-1 text-[var(--muted)]">{demo ? t("counter.subDemo") : t("counter.sub")}</p>
+              {!demo && <p className="mt-1 text-[var(--muted)]">{t("counter.sub")}</p>}
               {!demo && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button type="button" disabled={busy || photos >= 3} onClick={() => cameraRef.current?.click()} className="btn btn-secondary btn-sm"><CameraIcon />{photos > 0 ? t("counter.morePhoto") : t("home.photo")}</button>
@@ -533,9 +543,9 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
                     i < visible ? (
                       <m.li key={it.id} initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} className={dupId === it.id ? "dup-pulse" : undefined}>
                         <button type="button" onClick={() => setEditing(it.id)} aria-label={t("line.editAria", { name: it.name })} className="flex min-h-11 w-full items-baseline gap-2 py-2 text-left">
-                          <span className="wrap-any min-w-0 flex-1">{it.qty > 1 ? <span className="mono text-[15px]">{it.qty} x </span> : null}{it.name}</span>
+                          <span className="wrap-any min-w-0 flex-1">{it.qty > 1 ? `${it.qty} x ` : null}{it.name}</span>
                           {meta.current.get(it.id)?.low && <span className="shrink-0 rounded bg-[var(--haldi)] px-1.5 text-xs font-bold text-[#1B1A17]">{t("counter.check")}</span>}
-                          <Money p={it.amount} className="mono shrink-0 text-[15px]" />
+                          <Money p={it.amount} className="num shrink-0" />
                         </button>
                         {dupId === it.id && <p className="pb-2 text-sm font-semibold text-[#8c1818]">{t("counter.dup")}</p>}
                       </m.li>
@@ -551,7 +561,7 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
                     {d.charges.map((c) => (
                       <li key={c.id} className="flex items-baseline justify-between gap-3 py-1 text-[15px]">
                         <span className="wrap-any min-w-0">{c.label || t(`kind.${c.kind}` as "kind.other")}</span>
-                        <Money p={bill.chargeAmounts[c.id] ?? 0} className="mono shrink-0" />
+                        <Money p={bill.chargeAmounts[c.id] ?? 0} sign className="num shrink-0" />
                       </li>
                     ))}
                   </ul>
@@ -563,7 +573,7 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
                 <div className="mt-1 flex items-center gap-2">
                   <span className="text-lg" aria-hidden="true">₹</span>
                   <input id="gt" inputMode="decimal" value={gt ?? (d.printedTotal != null ? (d.printedTotal / 100).toFixed(2) : "")} onChange={(e) => { setGt(e.target.value); setGtErr(false); }} onBlur={(e) => saveTotal(e.target.value)} onKeyDown={(e) => e.key === "Enter" && saveTotal((e.target as HTMLInputElement).value)}
-                    placeholder={t("counter.totalPh")} aria-invalid={gtErr} aria-describedby="gt-hint" className="mono w-full max-w-[12rem] border-b-2 border-[#1B1A17] bg-transparent py-1.5 text-lg outline-none placeholder:text-[#5a5346]" />
+                    placeholder={t("counter.totalPh")} aria-invalid={gtErr} aria-describedby="gt-hint" className="num w-full max-w-[12rem] border-b-2 border-[#1B1A17] bg-transparent py-1.5 text-lg outline-none placeholder:text-[#5a5346]" />
                 </div>
                 <p id="gt-hint" className={`mt-1 text-sm ${gtErr ? "font-semibold text-[#8c1818]" : "text-[#5a5346]"}`}>{gtErr ? t("counter.totalBad") : t("counter.totalHint")}</p>
               </div>
@@ -590,6 +600,14 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
             </section>
           )}
           {err && <p role="alert" className="notice notice-error mt-3 font-semibold">{err}</p>}
+          {d.items.length > 0 && (
+            <BottomBar>
+              {canUndo && <button type="button" onClick={undo} className="btn btn-secondary">{t("undo")}</button>}
+              <button type="button" aria-disabled={!d.items.length || busy} onClick={goTable} className="btn btn-primary flex-1 text-lg">
+                {d.items.length ? t("counter.next") : t("counter.needLines")}
+              </button>
+            </BottomBar>
+          )}
         </div>
 
         <aside className="min-w-0">
@@ -607,15 +625,19 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
                   ))}
                 </div>
               )}
-              {preview.lines.length > 0 && (
+              {(previewN > 0 || preview.total != null) && (
                 <ul className="mt-2 space-y-0.5 text-[15px]" aria-label={t("type.preview")}>
                   {preview.lines.map((p, i) => (
                     <li key={`${i}-${p.name}`} className="flex justify-between gap-3"><span className="wrap-any min-w-0">{p.qty > 1 ? `${p.qty} x ` : ""}{p.name}</span><Money p={p.amount} className="num shrink-0" /></li>
                   ))}
+                  {preview.charges.map((c, i) => (
+                    <li key={`c${i}`} className="flex justify-between gap-3 text-[var(--muted)]"><span className="wrap-any min-w-0">{c.label}</span>{c.amount == null ? <span className="num shrink-0">{(c.percentBp ?? 0) / 100}%</span> : <Money p={c.amount} sign className="num shrink-0" />}</li>
+                  ))}
+                  {preview.total != null && <li className="flex justify-between gap-3 border-t border-[var(--line)] pt-0.5 font-semibold"><span>{t("counter.total")}</span><Money p={preview.total} className="num shrink-0" /></li>}
                 </ul>
               )}
               {unread.length > 0 && <p role="alert" className="notice notice-warn mt-2 text-[15px]">{t("type.unread", { lines: unread.join(", ") })}</p>}
-              <button type="button" onClick={addQuick} disabled={!preview.lines.length} className="btn btn-primary mt-3 w-full">{preview.lines.length > 1 ? t("type.addN", { n: preview.lines.length }) : t("type.add")}</button>
+              <button type="button" onClick={addQuick} disabled={!previewN && preview.total == null} className="btn btn-primary mt-3 w-full">{previewN > 1 ? t("type.addN", { n: previewN }) : t("type.add")}</button>
             </section>
           )}
           {!typing && !empty && !demo && <HowItWorks className="mt-4 hidden lg:mt-14 lg:block" />}
@@ -629,14 +651,6 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => { try { localStorage.setItem("kp_install_no", "1"); } catch {} setInstall(null); }}>{t("install.no")}</button>
               </div>
             </div>
-          )}
-          {!empty && (
-            <BottomBar>
-              {canUndo && <button type="button" onClick={undo} className="btn btn-secondary">{t("undo")}</button>}
-              <button type="button" aria-disabled={!d.items.length || busy} onClick={goTable} className={`btn btn-primary flex-1 text-lg ${demo && visible >= 9999 ? "guide-next" : ""}`}>
-                {d.items.length ? t("counter.next") : t("counter.needLines")}
-              </button>
-            </BottomBar>
           )}
         </aside>
       </div>

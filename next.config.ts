@@ -20,6 +20,13 @@ const CSP = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  async redirects() {
+    // the sample bill's old per-visit ids ("demo-29f8"), on any step: they open the sample afresh
+    return [
+      { source: "/bill/:id(demo-[^/]+)", destination: "/demo", permanent: false },
+      { source: "/bill/:id(demo-[^/]+)/:rest*", destination: "/demo", permanent: false },
+    ];
+  },
   async headers() {
     return [
       {

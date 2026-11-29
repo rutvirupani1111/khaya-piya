@@ -1,8 +1,7 @@
 "use client";
 // Small fetch helper for the signed-in screens: JSON in, JSON out, the server's error in the reader's language.
-import { langFrom, tr, hasKey } from "./i18n";
+import { hasWord, word } from "./words";
 
-const lang = () => langFrom(typeof document !== "undefined" ? document.documentElement.dataset.lang : undefined);
 export class ApiError extends Error {
   constructor(message: string, public status: number) {
     super(message);
@@ -19,11 +18,11 @@ export async function api<T = unknown>(path: string, method: "GET" | "POST" | "P
       cache: "no-store",
     });
   } catch {
-    throw new ApiError(tr(lang(), "err.network"), 0);
+    throw new ApiError(word("err.network"), 0);
   }
   const j = (await r.json().catch(() => ({}))) as T & { error?: string; code?: string; names?: string[] };
   if (!r.ok) {
-    const msg = j.code && hasKey(j.code) ? `${j.names?.length ? `${j.names.join(", ")}: ` : ""}${tr(lang(), j.code)}` : j.error || tr(lang(), "err.generic");
+    const msg = j.code && hasWord(j.code) ? `${j.names?.length ? `${j.names.join(", ")}: ` : ""}${word(j.code)}` : j.error || word("err.generic");
     throw new ApiError(msg, r.status);
   }
   return j;

@@ -15,6 +15,8 @@ export interface Draft {
   claims: Claim[];
   demo: boolean;
   roomCode?: string;
+  /** the sample bill's version; an older sample on this phone is started again fresh */
+  demoV?: number;
   /** the group this bill will be written to when the room opens */
   groupId?: string | null;
   groupName?: string | null;
@@ -99,10 +101,13 @@ Service Charge 5% 76.50
 Grand Total 1683.00`;
 
 export const DEMO_ID = "demo";
+export const DEMO_V = 2;
+/** Any address of the sample bill: "demo", and the "demo-xxxx" ids older versions made. */
+export const isDemoId = (id: string) => id === DEMO_ID || id.startsWith("demo-");
 export const DEMO_HOST = "Asha";
 export const DEMO_PLACE = "Corner Irani Cafe";
 
 export function demoDraft(): Draft {
   const m = [DEMO_HOST, "Zoya", "Kabir", "Tanvi"].map((name, i) => ({ id: uid(), seat: i + 1, name }));
-  return { ...newDraft(), id: DEMO_ID, restaurant: DEMO_PLACE, members: m, demo: true };
+  return { ...newDraft(), id: DEMO_ID, restaurant: DEMO_PLACE, members: m, demo: true, demoV: DEMO_V };
 }

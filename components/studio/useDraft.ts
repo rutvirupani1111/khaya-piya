@@ -1,6 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clearOldDemos, demoDraft, loadDraft, newDraft, onDraftSaved, saveDraft, type Draft } from "@/lib/draft";
+import { DEMO_ID, DEMO_V, clearOldDemos, demoDraft, loadDraft, newDraft, onDraftSaved, saveDraft, type Draft } from "@/lib/draft";
+
+/** Old sample drafts are swept once per visit, whichever page the visit starts on. */
+let swept = false;
 
 /** The draft id from the address bar. Offline, the service worker serves one cached shell for every id. */
 function idFromPath(fallback: string) {
@@ -24,16 +27,24 @@ export function useDraft(localId: string | null, mode: "new" | "demo" | "load", 
   const sync = () => setDepth({ back: hist.current.length, fwd: fut.current.length });
 
   useEffect(() => {
-    if (mode === "demo") {
+    if (!swept) {
+      swept = true;
       clearOldDemos().catch(() => {});
-      if (d) saveDraft(d).catch(() => {});
     }
+    if (mode === "demo" && d) saveDraft(d).catch(() => {});
     if (mode !== "load" || !localId) return;
     const id = idFromPath(localId);
+    // every address of the sample bill opens the sample, fresh: old "demo-xxxx" links, a link copied from the
+    // sample onto another phone, and an older sample still saved on this one
+    if (id.startsWith("demo-")) {
+      window.location.replace("/demo");
+      return;
+    }
     let live = true;
     loadDraft(id)
       .then((x) => {
         if (!live) return;
+        if (id === DEMO_ID && (!x || x.demoV !== DEMO_V)) return window.location.replace("/demo");
         if (x) setD(x);
         else setMissing(true);
       })

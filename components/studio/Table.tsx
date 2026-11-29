@@ -3,7 +3,7 @@
 import { AnimatePresence } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { allocate, computeBill } from "@/lib/money";
+import { allocate, computeBill, rupees } from "@/lib/money";
 import { splitUnits } from "@/lib/money/check";
 import { isPlaceholder, kvGet, uid, type Draft } from "@/lib/draft";
 import { Money } from "../art";
@@ -117,7 +117,7 @@ export function Table({ localId }: { localId: string }) {
           <StepHeader step={2} back={`/bill/${d.id}/edit`} backLabel={t("back.bill")} />
           {d.demo && <DemoGuide at={2} done={left === 0} onReset={resetDemo} />}
           <h1 className="display mt-4 text-3xl">{t("table.title")}</h1>
-          <p className="mt-1 text-[var(--muted)]">{t("table.pick")}</p>
+          {!d.demo && <p className="mt-1 text-[var(--muted)]">{t("table.pick")}</p>}
 
           {askHost && isPlaceholder(d.members[0]?.name) && (
             <form onSubmit={(e) => { e.preventDefault(); const n = hostName.trim().slice(0, 24); if (!n) return; update((x) => ({ ...x, members: x.members.map((mm, i) => (i === 0 ? { ...mm, name: n } : mm)) })); setAskHost(false); }} className="card mt-3 p-3">
@@ -129,16 +129,6 @@ export function Table({ localId }: { localId: string }) {
             </form>
           )}
 
-          {/* running totals where the dishes are being given out; the full list with Add sits below (beside, on a laptop) */}
-          <ul className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[15px] lg:hidden" aria-label={t("table.people")}>
-            {d.members.map((mm) => (
-              <li key={mm.id} className="flex min-w-0 max-w-full items-center gap-1.5">
-                <PersonBadge seat={mm.seat} label={badges[mm.id]} size={22} />
-                <span className="wrap-any min-w-0" title={mm.name}>{nameOf(mm.id)}</span>
-                <Money p={bill.perMember[mm.id]?.total ?? 0} className="num shrink-0 font-semibold" />
-              </li>
-            ))}
-          </ul>
           <ul className="mt-4 space-y-3" aria-label={t("table.dishes")}>
             {d.items.map((it, idx) => {
               const cl = d.claims.filter((c) => c.itemId === it.id);
@@ -147,13 +137,19 @@ export function Table({ localId }: { localId: string }) {
               const un = cl.length === 0;
               const firstOpen = d.demo && bill.unclaimed[0] === it.id;
               const evenly = cl.every((c) => c.weight === cl[0]?.weight);
+              // what each person pays for this dish, in rupees; an even split that leaves a paisa over shows both amounts
+              const shareOf = (memberId: string) => bill.perMember[memberId]?.lines.find((l) => l.itemId === it.id)?.share ?? 0;
+              const shares = cl.map((c) => shareOf(c.memberId));
+              const lo = Math.min(...shares);
+              const hi = Math.max(...shares);
               const who = un
                 ? t("table.nobody")
                 : cl.length === 1
                   ? nameOf(cl[0].memberId)
                   : evenly
-                    ? t("table.sharedEven", { n: cl.length, f: frac(1, cl.length) })
-                    : cl.map((c) => `${nameOf(c.memberId)} ${frac(c.weight, W)}`).join(", ");
+                    ? t("table.sharedEven", { n: cl.length, f: lo === hi ? `₹${rupees(lo)}` : `₹${rupees(lo)} or ₹${rupees(hi)}` })
+                    : cl.map((c) => `${nameOf(c.memberId)} ₹${rupees(shareOf(c.memberId))}`).join(", ");
+              void W;
               return (
                 <li key={it.id} ref={(el) => { if (el) rows.current.set(it.id, el); else rows.current.delete(it.id); }} className={`card scroll-mt-24 p-3 ${un ? "border-l-4 border-l-[var(--warn-line)]" : ""} ${firstOpen ? "guide-next" : ""}`}>
                   <div className="flex items-baseline justify-between gap-3">
@@ -228,12 +224,12 @@ export function Table({ localId }: { localId: string }) {
               </p>
             )}
           </section>
-          <p className="mt-3 text-[15px] text-[var(--muted)]">{t("table.taxNote")}</p>
           <BottomBar>
             {canUndo && <button type="button" onClick={undo} className="btn btn-secondary">{t("undo")}</button>}
-            <button type="button" aria-disabled={left > 0} onClick={goNext} className={`btn btn-primary flex-1 text-lg ${d.demo && left === 0 ? "guide-next" : ""}`}>
-              {left ? t(left === 1 ? "table.leftOne" : "table.left", { n: left }) : t("table.next")}
-            </button>
+            <div className="min-w-0 flex-1">
+              <button type="button" aria-disabled={left > 0} aria-describedby={left ? "kp-left" : undefined} onClick={goNext} className="btn btn-primary w-full text-lg">{t("table.next")}</button>
+              {left > 0 && <p id="kp-left" role="status" className="mt-1 text-center text-sm font-semibold text-[var(--muted)]">{t(left === 1 ? "table.leftOne" : "table.left", { n: left })}</p>}
+            </div>
           </BottomBar>
         </aside>
       </div>

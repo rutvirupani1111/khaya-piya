@@ -62,8 +62,8 @@
     --line: rgba(241, 234, 215, 0.16);
     --line-strong: rgba(241, 234, 215, 0.4);
     --hover: rgba(241, 234, 215, 0.08);
-    --primary: #c43a2f;
-    --primary-hover: #d4473b;
+    --primary: #b5302a;
+    --primary-hover: #c43a2f;
     --on-primary: #ffffff;
     --disabled-bg: #34413a;
     --disabled-text: #c9c2ae;
@@ -90,8 +90,8 @@
   --line: rgba(241, 234, 215, 0.16);
   --line-strong: rgba(241, 234, 215, 0.4);
   --hover: rgba(241, 234, 215, 0.08);
-  --primary: #c43a2f;
-  --primary-hover: #d4473b;
+  --primary: #b5302a;
+  --primary-hover: #c43a2f;
   --on-primary: #ffffff;
   --disabled-bg: #34413a;
   --disabled-text: #c9c2ae;
@@ -184,12 +184,8 @@ body {
 /* the photo buttons are labels wrapping a hidden file input: the ring goes on the label */
 label:has(> input.sr-only:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
 
-/* the demo's "try this" path lights the one control to press next */
-.guide-next { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--guide); }
-@media (prefers-reduced-motion: no-preference) {
-  .guide-next { animation: guide 1.6s ease-in-out infinite; }
-}
-@keyframes guide { 0%, 100% { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--guide); } 50% { box-shadow: 0 0 0 3px var(--bg), 0 0 0 9px rgba(244, 180, 0, 0.45); } }
+/* the demo's "try this" path marks the one dish to start on: a still outline, no glow */
+.guide-next { box-shadow: 0 0 0 2px var(--guide); }
 
 /* receipt paper with a faint grain and a torn bottom edge: the bill itself */
 .kot {
@@ -197,6 +193,13 @@ label:has(> input.sr-only:focus-visible) { outline: 3px solid var(--focus); outl
   background-image: radial-gradient(rgba(27, 26, 23, 0.05) 0.6px, transparent 0.7px);
   background-size: 5px 5px;
   color: var(--ink);
+  /* the paper stays light in dark mode, so everything on it keeps the dark ink */
+  --text: var(--ink);
+  --muted: #5a5346;
+  --line: rgba(27, 26, 23, 0.18);
+  --line-strong: rgba(27, 26, 23, 0.45);
+  --hover: rgba(27, 26, 23, 0.06);
+  --focus: #7a4f00;
 }
 .torn-bottom {
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), 97.5% 100%, 95% calc(100% - 8px), 92.5% 100%, 90% calc(100% - 8px), 87.5% 100%, 85% calc(100% - 8px), 82.5% 100%, 80% calc(100% - 8px), 77.5% 100%, 75% calc(100% - 8px), 72.5% 100%, 70% calc(100% - 8px), 67.5% 100%, 65% calc(100% - 8px), 62.5% 100%, 60% calc(100% - 8px), 57.5% 100%, 55% calc(100% - 8px), 52.5% 100%, 50% calc(100% - 8px), 47.5% 100%, 45% calc(100% - 8px), 42.5% 100%, 40% calc(100% - 8px), 37.5% 100%, 35% calc(100% - 8px), 32.5% 100%, 30% calc(100% - 8px), 27.5% 100%, 25% calc(100% - 8px), 22.5% 100%, 20% calc(100% - 8px), 17.5% 100%, 15% calc(100% - 8px), 12.5% 100%, 10% calc(100% - 8px), 7.5% 100%, 5% calc(100% - 8px), 2.5% 100%, 0 calc(100% - 8px));

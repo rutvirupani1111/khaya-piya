@@ -40,7 +40,14 @@ const CHARGE_RX: [RegExp, ChargeKind][] = [
   [/round\s*off|\br\/o\b|roundoff/i, "roundoff"],
   [/\bgst\b/i, "cgst"],
 ];
-const IGNORE = /gstin|fssai|table\s*(no)?|waiter|steward|date|time|thank|visit again|bill\s*no|invoice|cashier|ph[: ]|phone|mob|address|kot\b|covers|pax/i;
+// whole words only: "table" must not hide "Vegetable Biryani", nor "date" a "Dates shake"
+const IGNORE = /\b(?:gstin|fssai|table(?:\s*no)?|waiter|steward|date|time|thank(?:s| you)?|visit again|bill\s*no|invoice|cashier|ph|phone|mob(?:ile)?|address|kot|covers|pax)\b/i;
+const GRAND = /grand\s*total|net\s*(?:amount|payable)|total\s*(?:payable|amount|due)|amount\s*payable|bill\s*total/i;
+const SUBTOTAL = /sub\s*-?\s*total/i;
+/** The kind of charge a line names (CGST, VAT, service, discount...), or null for a dish. */
+export function chargeKind(head: string): ChargeKind | null {
+  return CHARGE_RX.find(([rx]) => rx.test(head))?.[1] ?? null;
+}
 const AMOUNT = /(?:₹|Rs\.?|INR)?\s*(-?\d{1,3}(?:,\d{2,3})+|-?\d+)(?:\.(\d{1,2}))?\s*$/i;
 
 function fixNumberish(s: string) {
@@ -72,12 +79,12 @@ export function parseBill(text: string): { lines: ParsedLine[]; subtotal: number
     }
     const amount = paise(m[1], m[2]);
     let head = l.slice(0, m.index).trim().replace(/[.:=\-–]+$/, "").trim();
-    if (/grand\s*total|net\s*amount|total\s*payable|amount\s*payable|net\s*payable/i.test(head)) {
+    if (GRAND.test(head)) {
       total = amount;
       lines.push({ type: "total", name: head, qty: 1, rate: null, amount, src: i, raw: l });
       continue;
     }
-    if (/sub\s*-?\s*total/i.test(head) || (/^total\b/i.test(head) && !seenCharge)) {
+    if (SUBTOTAL.test(head) || (/^total\b/i.test(head) && !seenCharge)) {
       subtotal = amount;
       lines.push({ type: "subtotal", name: head, qty: 1, rate: null, amount, raw: l });
       continue;
@@ -87,7 +94,7 @@ export function parseBill(text: string): { lines: ParsedLine[]; subtotal: number
       lines.push({ type: "total", name: head, qty: 1, rate: null, amount, raw: l });
       continue;
     }
-    const ck = CHARGE_RX.find(([rx]) => rx.test(head));
+    const ck = chargeKind(head);
     if (ck) {
       seenCharge = true;
       const pm = head.match(/@?\s*(\d+(?:\.\d+)?)\s*%/);
@@ -96,8 +103,8 @@ export function parseBill(text: string): { lines: ParsedLine[]; subtotal: number
         name: head.replace(/\s+/g, " ").slice(0, 30),
         qty: 1,
         rate: null,
-        amount: ck[1] === "discount" ? -Math.abs(amount) : amount,
-        chargeKind: ck[1],
+        amount: ck === "discount" ? -Math.abs(amount) : amount,
+        chargeKind: ck,
         percentBp: pm ? Math.round(Number(pm[1]) * 100) : undefined,
         src: i,
         raw: l,
@@ -160,54 +167,114 @@ function digitDistance(a: string, b: string): number {
 }
 
 type QuickLine = { name: string; qty: number; amount: number; kind: Kind };
+/** A typed tax, charge or discount. `amount` is signed as it affects the bill; null when only a percent was typed. */
+export type QuickCharge = { kind: ChargeKind; label: string; amount: number | null; percentBp?: number };
 
 const NUM = String.raw`(\d+(?:\.\d{1,2})?)`;
 const RS = String.raw`(?:₹|rs\.?|inr)?\s*`;
 /** "Garlic Naan 4 x 60": a name, then how many at what rate. */
 const NAME_QTY_RATE = new RegExp(String.raw`^(.+?)\s+(\d{1,2})\s*[xX×*]\s*${RS}${NUM}$`, "i");
+/** "Bun Maska 2 60.00 120.00", copied from a printed bill: name, how many, rate, line total. */
+const NAME_QTY_RATE_AMOUNT = new RegExp(String.raw`^(.+?)\s+(\d{1,2})\s+${RS}${NUM}\s+${RS}${NUM}$`, "i");
+/** "Paneer Tikka 1 280": name, how many, line total ("each" at the end makes the number the rate). */
+const NAME_QTY_AMOUNT = new RegExp(String.raw`^(.*\p{L}.*?)\s+(\d{1,2})\s+${RS}${NUM}\s*(each|ek|har)?$`, "iu");
 /** "3 x Chai 15", "2 naan 80", "Paneer tikka 320", "3 chai 15 each". With an "x" or "each" the number is the rate. */
 const QTY_NAME_AMOUNT = new RegExp(String.raw`^(?:(\d{1,2})\s*([xX×*])?\s+)?(.+?)\s*[-:=]?\s+${RS}${NUM}\s*(each|ek|har)?$`, "i");
 /** "Rs 250 paneer", "₹90 lassi": the amount first. */
 const AMOUNT_NAME = new RegExp(String.raw`^(?:₹|rs\.?|inr)\s*${NUM}\s+(.+)$`, "i");
+/** The amount at the end of a tax or total line, which may be negative ("Discount -100", "Round off -0.40"). */
+const TAIL = /(?:₹|rs\.?|inr)?\s*([-−])?\s*(\d+(?:\.\d{1,2})?)\s*$/i;
 
-function quickLine(part: string): QuickLine | null {
-  const s = part.trim().replace(/\/-$/, "").replace(/\s+/g, " ");
-  if (!s) return null;
+/** A long name is cut at a word, never in the middle of one. */
+export function clipName(s: string, max = 60) {
+  const t = s.trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const sp = cut.lastIndexOf(" ");
+  return `${(sp > max / 2 ? cut.slice(0, sp) : cut).replace(/[\s,.-]+$/, "")}…`;
+}
+
+function quickLine(s: string): QuickLine | null {
   const done = (rawName: string, qty: number, amount: number): QuickLine | null => {
-    const name = rawName.replace(/[-:=]+$/, "").trim().slice(0, 60);
+    const name = clipName(rawName.replace(/[-:=]+$/, ""));
     if (!name || !/\p{L}/u.test(name) || !Number.isFinite(amount) || amount <= 0) return null;
     return { name, qty: Math.max(1, Math.min(99, qty)), amount, kind: classify(name) };
   };
+  const p = (n: string) => Math.round(Number(n) * 100);
   let m = s.match(NAME_QTY_RATE);
-  if (m) return done(m[1], Number(m[2]), Math.round(Number(m[3]) * 100) * Number(m[2]));
+  if (m) return done(m[1], Number(m[2]), p(m[3]) * Number(m[2]));
+  m = s.match(NAME_QTY_RATE_AMOUNT);
+  if (m && Number(m[2]) >= 1 && Number(m[2]) <= 20) return done(m[1], Number(m[2]), p(m[4]));
+  // a count of 20 or less right before the amount is a quantity; "Chicken 65 320" keeps its 65
+  m = s.match(NAME_QTY_AMOUNT);
+  if (m && Number(m[2]) >= 1 && Number(m[2]) <= 20) return done(m[1], Number(m[2]), m[4] ? p(m[3]) * Number(m[2]) : p(m[3]));
   m = s.match(QTY_NAME_AMOUNT);
   if (m) {
     const qty = m[1] ? Number(m[1]) : 1;
-    const num = Math.round(Number(m[4]) * 100);
+    const num = p(m[4]);
     // an "x" after the count ("3 x chai 15") or "each" at the end means the number is the price of one
     return done(m[3], qty, m[2] || m[5] ? num * qty : num);
   }
   m = s.match(AMOUNT_NAME);
-  if (m) return done(m[2], 1, Math.round(Number(m[1]) * 100));
+  if (m) return done(m[2], 1, p(m[1]));
   return null;
 }
 
+type Row = { t: "item"; line: QuickLine } | { t: "charge"; c: QuickCharge } | { t: "total" | "subtotal" | "plain"; amount: number };
+
+/** One typed line: a tax, service, discount, round-off or total line (read with the photo reader's words), or a dish. */
+function quickRow(part: string): Row | "unread" | null {
+  const s = part.trim().replace(/\/-$/, "").replace(/\s+/g, " ");
+  if (!s) return null;
+  // "CGST 2.5%": a percent at the very end is not an amount
+  const m = /%\s*$/.test(s) ? null : s.match(TAIL);
+  const head = (m ? s.slice(0, m.index) : s).trim().replace(/[.:=\-–]+$/, "").trim();
+  const amount = m ? (m[1] ? -1 : 1) * Math.round(Number(m[2]) * 100) : null;
+  if (SUBTOTAL.test(head)) return amount != null ? { t: "subtotal", amount: Math.abs(amount) } : "unread";
+  if (GRAND.test(head)) return amount != null ? { t: "total", amount: Math.abs(amount) } : "unread";
+  if (/^total$/i.test(head)) return amount != null ? { t: "plain", amount: Math.abs(amount) } : "unread";
+  const kind = chargeKind(head);
+  if (kind) {
+    const pm = head.match(/@?\s*(\d+(?:\.\d+)?)\s*%/);
+    const percentBp = pm ? Math.round(Number(pm[1]) * 100) : undefined;
+    if (amount == null && percentBp == null) return "unread";
+    const signed = amount == null ? null : kind === "discount" ? -Math.abs(amount) : kind === "roundoff" ? amount : Math.abs(amount);
+    return { t: "charge", c: { kind, label: clipName(head, 30), amount: signed, percentBp } };
+  }
+  const line = quickLine(s);
+  return line ? { t: "item", line } : "unread";
+}
+
 /**
- * Quick Type, one dish per line or comma: "2 naan 80, 3 chai 15 each, Garlic Naan 4 x 60, Biryani 1,250".
- * A comma inside a number ("1,250" or "1,25,000") is a thousands mark, never a new dish. Anything that cannot be
- * read comes back in `unread`, so the screen can show it instead of dropping it.
+ * Quick Type, one line per row of the bill, or commas: "2 naan 80, 3 chai 15 each, Garlic Naan 4 x 60, Biryani 1,250".
+ * Tax, service charge, discount and round-off lines become charges, never dishes; "Grand Total" is the printed
+ * total and "Sub Total" is left out. A comma inside a number ("1,250" or "1,25,000") is a thousands mark, never a
+ * new dish. Anything that cannot be read comes back in `unread`, so the screen can show it instead of dropping it.
  */
-export function parseQuickAll(text: string): { lines: QuickLine[]; unread: string[] } {
+export function parseQuickAll(text: string): { lines: QuickLine[]; charges: QuickCharge[]; total: number | null; unread: string[] } {
   const lines: QuickLine[] = [];
+  const charges: QuickCharge[] = [];
   const unread: string[] = [];
+  let grand: number | null = null;
+  let plainBefore: number | null = null;
+  let plainAfter: number | null = null;
   const joined = normaliseDigits(text).replace(/(\d),(?=\d{3}(?!\d)|\d{2},\d)/g, "$1");
   for (const part of joined.split(/[,\n;]/)) {
-    if (!part.trim()) continue;
-    const l = quickLine(part);
-    if (l) lines.push(l);
-    else unread.push(part.trim().slice(0, 60));
+    const r = quickRow(part);
+    if (!r) continue;
+    if (r === "unread") unread.push(part.trim().slice(0, 60));
+    else if (r.t === "item") lines.push(r.line);
+    else if (r.t === "charge") charges.push(r.c);
+    else if (r.t === "total") grand = r.amount;
+    else if (r.t === "plain") {
+      if (charges.length) plainAfter = r.amount;
+      else plainBefore = r.amount;
+    }
   }
-  return { lines, unread };
+  // a plain "Total" before the taxes is the sub total, unless it already counts them
+  const items = lines.reduce((a, l) => a + l.amount, 0);
+  const total = grand ?? plainAfter ?? (plainBefore != null && (!charges.length || plainBefore !== items) ? plainBefore : null);
+  return { lines, charges, total, unread };
 }
 
 export function parseQuick(text: string): QuickLine[] {

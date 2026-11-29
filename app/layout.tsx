@@ -1,14 +1,14 @@
 import type { Metadata, Viewport } from "next";
 import { cookies, headers } from "next/headers";
 import { IBM_Plex_Mono, Mukta, Rozha_One } from "next/font/google";
-import { htmlLang, langFrom } from "@/lib/i18n";
+import { dictFor, htmlLang, langFrom } from "@/lib/i18n";
 import { Prefs } from "@/components/Prefs";
 import "./globals.css";
 
 // Only Latin files are preloaded for first paint. The Devanagari faces are still declared (by unicode-range),
 // so the browser fetches them only when Hindi text is actually on the page.
 const rozha = Rozha_One({ weight: "400", subsets: ["latin"], variable: "--f-rozha", display: "swap", preload: false });
-const mukta = Mukta({ weight: ["400", "600", "700"], subsets: ["latin"], variable: "--f-mukta", display: "swap" });
+const mukta = Mukta({ weight: ["400", "600"], subsets: ["latin"], variable: "--f-mukta", display: "swap" });
 const plex = IBM_Plex_Mono({ weight: "500", subsets: ["latin"], variable: "--f-plex", display: "swap", preload: false });
 
 const TITLE = "KhayaPiya: split a restaurant bill and pay by UPI";
@@ -32,7 +32,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang={htmlLang(lang)} data-lang={lang} data-theme={theme === "dark" || theme === "light" ? theme : undefined} className={`${rozha.variable} ${mukta.variable} ${plex.variable}`}>
       <body>
-        <Prefs lang={lang}>{children}</Prefs>
+        <Prefs lang={lang} dict={dictFor(lang)}>{children}</Prefs>
       </body>
     </html>
   );

@@ -2,7 +2,7 @@
 // Values may hold {name}-style slots, filled by tr(). Errors from the API carry a key ("err.*") so they show in
 // the reader's language too.
 export type Lang = "hinglish" | "en" | "hi";
-export const LANGS: Lang[] = ["en", "hi", "hinglish"];
+export { LANGS, htmlLang } from "./words";
 
 const M = {
   /* shared words */
@@ -60,11 +60,17 @@ const M = {
 
   /* demo */
   "demo.label": ["Sample bill", "Sample bill", "सैंपल बिल"],
-  "demo.banner": ["Ye 4 dosto ka sample bill hai. Koi paisa nahi jayega.", "This is a sample bill for 4 friends. No money moves.", "यह 4 दोस्तों का सैंपल बिल है। कोई पैसा नहीं जाएगा।"],
+  "demo.banner": ["Ye 4 dosto ka sample bill hai. Koi asli paisa nahi jayega. Ye karke dekho:", "This is a sample bill for 4 friends. No real money moves. Try this:", "यह 4 दोस्तों का सैंपल बिल है। कोई असली पैसा नहीं जाएगा। यह करके देखें:"],
   "demo.reset": ["Phir se shuru karo", "Reset sample", "फिर से शुरू करें"],
-  "demo.try1": ["Bill check karo, phir neeche Aage dabao.", "Check the bill, then tap Next.", "बिल देखें, फिर नीचे आगे दबाएँ।"],
-  "demo.try2": ["Har dish ke neeche, jinhone khaya unke naam pe tap karo.", "Under each dish, tap the names of who had it.", "हर डिश के नीचे, जिन्होंने खाया उनके नाम पर टैप करें।"],
-  "demo.try3": ["Sabka hissa dekho, phir dosto ko bhejo.", "See each person's share, then send it to friends.", "सबका हिस्सा देखें, फिर दोस्तों को भेजें।"],
+  "demo.try1": ["Bill dekho, phir neeche Aage dabao.", "Look over the bill, then tap Next.", "बिल देखें, फिर नीचे आगे दबाएँ।"],
+  "demo.try2": ["Har dish ke neeche, jinhone khaya unke naam pe tap karo.", "Under each dish, tap who had it.", "हर डिश के नीचे, जिन्होंने खाया उनके नाम पर टैप करें।"],
+  "demo.try3": ["Dekho har kisi ko kitna dena hai, phir dosto ko bhejo.", "See what each person pays, then send it to friends.", "देखें हर किसी को कितना देना है, फिर दोस्तों को भेजें।"],
+  "demo.try4": ["Dekho dost ke phone pe kya dikhta hai, aur unki tarah pay karke dekho.", "See what a friend sees on their phone, and try paying as them.", "देखें दोस्त के फ़ोन पर क्या दिखता है, और उनकी तरह पे करके देखें।"],
+  "demo.doneNext": ["Sab dishes ho gayi. Ab neeche Aage dabao.", "All dishes have names. Now tap Next below.", "सब डिश हो गईं। अब नीचे आगे दबाएँ।"],
+  "demo.step4Btn": ["Dekho {name} ko kya dikhta hai", "See what {name} sees", "देखें {name} को क्या दिखता है"],
+  "demo.friendNote": ["{name} ke phone pe yahi dikhta hai. Yahan jo tap karoge, kahin save nahi hoga.", "This is what {name} sees on their phone. Nothing you tap here is saved.", "{name} के फ़ोन पर यही दिखता है। यहाँ जो टैप करेंगे, कहीं सेव नहीं होगा।"],
+  "demo.simSent": ["Asli room mein {name} ko ye dikhta aur woh Haan, mil gaye dabate.", "In a real room, {name} would now see this and tap Yes, received.", "असली रूम में {name} को यह दिखता और वे हाँ, मिल गए दबाते।"],
+  "demo.backHost": ["{name} ke view pe wapas", "Back to {name}'s view", "{name} के व्यू पर वापस"],
   "demo.done": ["Ho gaya:", "Done:", "हो गया:"],
   "demo.now": ["Abhi:", "Now:", "अभी:"],
 
@@ -104,8 +110,8 @@ const M = {
   "counter.next": ["Aage: kisne kya khaya", "Next: who had what", "आगे: किसने क्या खाया"],
   "counter.needLines": ["Pehle dishes jodo", "Add the dishes first", "पहले डिश जोड़ें"],
   "type.title": ["Bill type karo", "Type the bill", "बिल टाइप करें"],
-  "type.hint": ["Har line mein dish aur rakam. Comma ya nayi line se alag karo.", "One dish per line: the name and the amount. Commas work too.", "हर लाइन में डिश और रक़म। कॉमा या नई लाइन से अलग करें।"],
-  "type.placeholder": ["2 Butter Naan 80\nPaneer Tikka 320\nLassi 4 x 60", "2 Butter Naan 80\nPaneer Tikka 320\nLassi 4 x 60", "2 बटर नान 80\nपनीर टिक्का 320\nलस्सी 4 x 60"],
+  "type.hint": ["Bill jaisa likho: har line mein naam aur rakam. Tax, discount aur Grand Total bhi samajh aate hain.", "Type it as printed: a name and an amount on each line. Tax, discount and the Grand Total lines are read too.", "बिल जैसा लिखें: हर लाइन में नाम और रक़म। टैक्स, डिस्काउंट और ग्रैंड टोटल भी समझ आते हैं।"],
+  "type.placeholder": ["Paneer Tikka 320\n2 Butter Naan 80\nCGST 2.5% 10\nGrand Total 410", "Paneer Tikka 320\n2 Butter Naan 80\nCGST 2.5% 10\nGrand Total 410", "पनीर टिक्का 320\n2 बटर नान 80\nCGST 2.5% 10\nग्रैंड टोटल 410"],
   "type.suggest": ["Pehle likhe naam", "Names you used before", "पहले लिखे नाम"],
   "type.preview": ["Ye lines judengi", "These lines will be added", "ये लाइनें जुड़ेंगी"],
   "type.unread": ["Ye samajh nahi aaya: {lines}. Har line mein naam aur rakam likho, jaise Lassi 90.", "Could not read: {lines}. Write a name and an amount, like Lassi 90.", "यह समझ नहीं आया: {lines}। हर लाइन में नाम और रक़म लिखें, जैसे लस्सी 90।"],
@@ -148,10 +154,10 @@ const M = {
   "table.sharedEven": ["{n} log baant rahe hain, {f} har ek", "Shared by {n}, {f} each", "{n} लोग बाँट रहे हैं, {f} हर एक"],
   "table.everyone": ["Sab ne", "Everyone", "सबने"],
   "table.uneven": ["Barabar nahi baantna?", "Split unevenly", "बराबर नहीं बाँटना?"],
-  "table.units": ["{n} alag items banao", "Split into {n} single items", "{n} अलग आइटम बनाएँ"],
+  "table.units": ["Sabne alag liya? {n} mein baanto", "Each had their own? Split into {n}", "सबने अलग लिया? {n} में बाँटें"],
   "table.splitDone": ["{name} ab {n} alag lines hai. Har ek kisi ko do.", "{name} is now {n} separate lines. Give each one out.", "{name} अब {n} अलग लाइनें हैं। हर एक किसी को दें।"],
   "table.people": ["Log", "People", "लोग"],
-  "table.soFar": ["Tax ke saath", "Including tax", "टैक्स के साथ"],
+  "table.soFar": ["Abhi tak, tax ke saath", "So far, with tax", "अभी तक, टैक्स के साथ"],
   "table.editPerson": ["{name}: naam badlo ya hatao", "{name}: rename or remove", "{name}: नाम बदलें या हटाएँ"],
   "table.friendName": ["Dost ka naam", "Friend's name", "दोस्त का नाम"],
   "table.addFriend": ["Jodo", "Add", "जोड़ें"],
@@ -160,8 +166,8 @@ const M = {
   "table.fromGroup": ["Group se log jodo", "Add people from a group", "ग्रुप से लोग जोड़ें"],
   "table.personRemoved": ["{name} ko hata diya", "{name} removed", "{name} को हटा दिया"],
   "table.taxNote": ["Tax aur service charge agle step mein, har kisi ke khane ke hisaab se.", "Tax and service charge come next, split by what each person had.", "टैक्स और सर्विस चार्ज अगले चरण में, हर किसी के खाने के हिसाब से।"],
-  "table.left": ["{n} dishes abhi kisi ko nahi di", "Give out {n} more dishes", "{n} डिश अभी किसी को नहीं दीं"],
-  "table.leftOne": ["1 dish abhi kisi ko nahi di", "Give out 1 more dish", "1 डिश अभी किसी को नहीं दी"],
+  "table.left": ["{n} dishes ko abhi naam dena baaki hai", "{n} dishes still need names", "{n} डिश को अभी नाम देना बाकी है"],
+  "table.leftOne": ["1 dish ko abhi naam dena baaki hai", "1 dish still needs a name", "1 डिश को अभी नाम देना बाकी है"],
   "table.next": ["Aage: tax aur charges", "Next: taxes & charges", "आगे: टैक्स और चार्ज"],
   "uneven.title": ["{name} kaise baantein?", "Split {name}", "{name} कैसे बाँटें?"],
   "uneven.hint": ["Jisne dugna khaya, use 2 hisse do.", "Give 2 shares to someone who had twice as much.", "जिसने दुगना खाया, उसे 2 हिस्से दें।"],
@@ -183,18 +189,18 @@ const M = {
 
   /* step 3: taxes and charges */
   "charges.title": ["Tax aur charges", "Taxes and charges", "टैक्स और चार्ज"],
-  "charges.sub": ["Bill se liye gaye. Har ek us hisaab se baanta jata hai jo jisne khaya.", "From the bill. Each one is split by what each person had.", "बिल से लिए गए। हर एक उसी हिसाब से बँटता है जो जिसने खाया।"],
+  "charges.sub": ["Tax aur service charge har kisi ke khane ke hisaab se baante gaye hain.", "Tax and service charge are split by what each person had.", "टैक्स और सर्विस चार्ज हर किसी के खाने के हिसाब से बाँटे गए हैं।"],
   "charges.none": ["Is bill pe koi tax ya charge nahi.", "No taxes or charges on this bill.", "इस बिल पर कोई टैक्स या चार्ज नहीं।"],
   "charges.onAll": ["Poore bill pe", "On the whole bill", "पूरे बिल पर"],
   "charges.onList": ["Sirf {list} pe", "Only on {list}", "सिर्फ़ {list} पर"],
   "charges.onN": ["{n} dishes pe", "On {n} dishes", "{n} डिश पर"],
   "charges.equal": ["barabar", "split equally", "बराबर"],
   "charges.prop": ["khane ke hisaab se", "by what each had", "खाने के हिसाब से"],
-  "charges.off": ["band", "off", "बंद"],
+  "charges.off": ["Band", "Off", "बंद"],
   "charges.add": ["+ Charge jodo", "+ Add a charge", "+ चार्ज जोड़ें"],
   "charges.roundoff": ["Round off", "Round off", "राउंड ऑफ़"],
   "charges.roundoffSub": ["Bill ke total se milane ke liye", "To match the bill's total", "बिल के टोटल से मिलाने के लिए"],
-  "charges.match": ["Sabke hisse bill se milte hain: {total}", "Shares match the bill: {total}", "सबके हिस्से बिल से मिलते हैं: {total}"],
+  "charges.match": ["Sabke hisse bill ke total {total} se milte hain", "Shares match the bill total of {total}", "सबके हिस्से बिल के टोटल {total} से मिलते हैं"],
   "charges.matchNoTotal": ["Sabke hisse milake: {total}", "Shares add up to {total}", "सबके हिस्से मिलाकर: {total}"],
   "charges.billTotal": ["Bill ka total", "Bill total", "बिल का टोटल"],
   "charges.noTotal": ["nahi likha", "not added", "नहीं लिखा"],
@@ -213,7 +219,8 @@ const M = {
   "prob.remove": ["Hatao", "Remove it", "हटाएँ"],
   "prob.edit": ["Badlo", "Edit", "बदलें"],
   "prob.discount": ["{charge} un dishes se bada hai jin pe laga hai.", "{charge} is bigger than the dishes it applies to.", "{charge} उन डिश से बड़ा है जिन पर लगा है।"],
-  "prob.off": ["{list} ({amount}) band hai. Dost {shares} denge, bill ke {printed} nahi.", "{list} ({amount}) is turned off. Friends would pay {shares}, not the {printed} on the bill.", "{list} ({amount}) बंद है। दोस्त {shares} देंगे, बिल के {printed} नहीं।"],
+  "prob.off": ["{list} ({amount}) band hain. Dost {shares} denge, bill ke {printed} nahi.", "{list} ({amount}) are turned off. Friends would pay {shares}, not the {printed} on the bill.", "{list} ({amount}) बंद हैं। दोस्त {shares} देंगे, बिल के {printed} नहीं।"],
+  "prob.offOne": ["{list} ({amount}) band hai. Dost {shares} denge, bill ke {printed} nahi.", "{list} ({amount}) is turned off. Friends would pay {shares}, not the {printed} on the bill.", "{list} ({amount}) बंद है। दोस्त {shares} देंगे, बिल के {printed} नहीं।"],
   "prob.turnOn": ["Phir se chalu karo", "Turn back on", "फिर से चालू करें"],
   "prob.gap": ["Lines ka jod {computed} hai, par bill pe {printed} likha hai ({diff} ka fark). Koi line chhooti to nahi?", "The lines add up to {computed} but the bill says {printed} ({diff} apart). Check for a missing line.", "लाइनों का जोड़ {computed} है, पर बिल पर {printed} लिखा है ({diff} का फ़र्क)। कोई लाइन छूटी तो नहीं?"],
   "prob.editDishes": ["Dishes check karo", "Check the dishes", "डिश जाँचें"],
@@ -271,7 +278,7 @@ const M = {
   "send.sub": ["Aapko ek link milega. Dost use khol ke apna hissa UPI se aapko bhejenge.", "You get one link. Friends open it and pay you their share by UPI.", "आपको एक लिंक मिलेगा। दोस्त उसे खोलकर अपना हिस्सा UPI से आपको भेजेंगे।"],
   "send.subDemo": ["Sample hai: koi UPI ID nahi, koi paisa nahi jayega.", "This is a sample: no UPI ID, and no money moves.", "यह सैंपल है: कोई UPI ID नहीं, कोई पैसा नहीं जाएगा।"],
   "room.payee": ["Aapka naam", "Your name", "आपका नाम"],
-  "room.payeeHint": ["Dost aur unka UPI app yahi naam dekhenge. Kisi bhi lipi mein, jaise राहुल ya Anil D'Souza.", "Friends and their UPI app will see this. Any script works, like राहुल or Anil D'Souza.", "दोस्त और उनका UPI ऐप यही नाम देखेंगे। किसी भी लिपि में, जैसे राहुल या Anil D'Souza।"],
+  "room.payeeHint": ["Dost yahi naam dekhenge.", "Friends will see this name.", "दोस्त यही नाम देखेंगे।"],
   "room.payeeBad": ["Naam mein sirf akshar, space, . ' aur - chalenge. Number ya @ hata do.", "Use only letters, spaces and . ' - in a name. Take out numbers and signs like @.", "नाम में सिर्फ़ अक्षर, स्पेस, . ' और - चलेंगे। नंबर या @ हटा दें।"],
   "room.vpa": ["Aapka UPI ID", "Your UPI ID", "आपका UPI ID"],
   "room.vpaPh": ["jaise naam@okicici", "e.g. name@okicici", "जैसे name@okicici"],
@@ -280,6 +287,9 @@ const M = {
   "send.cta": ["Aage: dosto ko bhejo", "Next: send to friends", "आगे: दोस्तों को भेजें"],
   "send.opening": ["Link ban raha hai…", "Making the link…", "लिंक बन रहा है…"],
   "send.fixFirst": ["Pehle upar wali baat theek karo.", "Fix the item above first.", "पहले ऊपर वाली बात ठीक करें।"],
+  "send.fixOff": ["Tax wapas chalu karo, ya bill ka total badlo.", "Turn the tax back on, or change the bill total.", "टैक्स फिर से चालू करें, या बिल का टोटल बदलें।"],
+  "send.fixGap": ["Lines abhi bill ke total se nahi milti. Upar dekho.", "The lines don't match the bill total yet. See above.", "लाइनें अभी बिल के टोटल से नहीं मिलतीं। ऊपर देखें।"],
+  "send.fixDishes": ["Pehle har dish kisi ko do.", "Give every dish to someone first.", "पहले हर डिश किसी को दें।"],
   "send.needName": ["Apna naam likho.", "Type your name.", "अपना नाम लिखें।"],
   "send.needVpa": ["Apna UPI ID likho.", "Type your UPI ID.", "अपना UPI ID लिखें।"],
   "khata.writesTo": ["Ye bill {name} group mein likha jayega.", "This bill will be added to {name}.", "यह बिल {name} ग्रुप में लिखा जाएगा।"],
@@ -294,7 +304,7 @@ const M = {
   /* step 4: the room, host */
   "host.yourBill": ["Aapka bill", "Your bill", "आपका बिल"],
   "host.demoNote": ["Sample room. Koi paisa nahi jayega; 24 ghante mein band ho jayega.", "Sample room. No money moves, and it closes in 24 hours.", "सैंपल रूम। कोई पैसा नहीं जाएगा, और यह 24 घंटे में बंद हो जाएगा।"],
-  "host.collected": ["{of} mein se {got} mile", "Collected {got} of {of}", "{of} में से {got} मिले"],
+  "host.collected": ["Dosto se {of} lene hain · {got} mile", "Friends owe you {of} · {got} collected", "दोस्तों से {of} लेने हैं · {got} मिले"],
   "host.progress": ["Kitne paise mile", "Money collected", "कितने पैसे मिले"],
   "host.isLocked": ["Dost abhi dishes nahi badal sakte.", "Friends can't change dishes right now.", "दोस्त अभी डिश नहीं बदल सकते।"],
   "host.isFinal": ["Bill final hai.", "The bill is final.", "बिल फ़ाइनल है।"],
@@ -361,6 +371,7 @@ const M = {
   "room.handoverStale": ["Ye link purana ho gaya ya pehle hi use ho chuka. Pehle wale phone se naya link maango.", "That link has expired or was already used. Ask for a new one from the first phone.", "यह लिंक पुराना हो गया या पहले ही इस्तेमाल हो चुका। पहले वाले फ़ोन से नया लिंक माँगें।"],
   "room.closed": ["Ye room band ho chuka hai.", "This room is closed.", "यह रूम बंद हो चुका है।"],
   "guest.paid": ["{name} ne {place} mein {total} ka bill bhara.", "{name} paid {total} at {place}.", "{name} ने {place} में {total} का बिल भरा।"],
+  "guest.paidClosed": ["{place} ka {total} ka bill bhara ja chuka hai.", "The {total} bill at {place} has been paid.", "{place} का {total} का बिल भरा जा चुका है।"],
   "guest.theRestaurant": ["restaurant", "the restaurant", "रेस्टोरेंट"],
   "guest.pick": ["Apna hissa dekhne ke liye apna naam chuno.", "Pick your name to see your share.", "अपना हिस्सा देखने के लिए अपना नाम चुनें।"],
   "guest.type": ["Apna hissa dekhne ke liye apna naam likho.", "Type your name to see your share.", "अपना हिस्सा देखने के लिए अपना नाम लिखें।"],
@@ -382,7 +393,8 @@ const M = {
   "guest.nobodyYet": ["Abhi kisi ne nahi chuna", "Nobody has ticked this yet", "अभी किसी ने नहीं चुना"],
   "guest.yours": ["Aapka {amount}", "Yours {amount}", "आपका {amount}"],
   "guest.youHad": ["Aapne {of} mein se {n} liye", "You had {n} of {of}", "आपने {of} में से {n} लिए"],
-  "guest.youShares": ["Aapke {of} mein se {n} hisse", "Your part: {n} of {of} shares", "आपके {of} में से {n} हिस्से"],
+  "guest.youShares": ["Aapka hissa: {amount}", "Your part: {amount}", "आपका हिस्सा: {amount}"],
+  "guest.hadMoreQ": ["Maine apne hisse se zyada liya", "I had more than my share", "मैंने अपने हिस्से से ज़्यादा लिया"],
   "guest.hadLess": ["Ek kam", "One less", "एक कम"],
   "guest.hadMore": ["Ek zyada", "One more", "एक ज़्यादा"],
   "guest.howWorked": ["Hissa kaise bana", "How your share was worked out", "हिस्सा कैसे बना"],
@@ -618,8 +630,9 @@ const M = {
   "login.name": ["Aapka naam", "Your name", "आपका नाम"],
   "login.create": ["Passkey banao", "Create a passkey", "पासकी बनाएँ"],
   "login.signin": ["Passkey se sign in karo", "Sign in with passkey", "पासकी से साइन इन करें"],
+  "login.wait": ["Ek second...", "One moment...", "एक सेकंड..."],
   "login.what": ["Passkey matlab phone ka fingerprint ya screen lock. Na password, na OTP.", "A passkey is your phone's fingerprint or screen lock. No password, no OTP.", "पासकी मतलब फ़ोन का फ़िंगरप्रिंट या स्क्रीन लॉक। न पासवर्ड, न OTP।"],
-  "login.why": ["Bill baantne ke liye sign in zaroori nahi. Ye sirf groups ka hisaab yaad rakhne ke liye hai.", "You don't need to sign in to split a bill. It is only for keeping group tabs.", "बिल बाँटने के लिए साइन इन ज़रूरी नहीं। यह सिर्फ़ ग्रुप का हिसाब याद रखने के लिए है।"],
+  "login.why": ["Flat, office ya trip group ka chalta hisaab rakhne ke liye sign in karo. Bill baantne ke liye sign in zaroori nahi.", "Sign in to keep a running tab with your flat, office or trip group. Splitting a bill needs no sign-in.", "फ़्लैट, ऑफ़िस या ट्रिप ग्रुप का चलता हिसाब रखने के लिए साइन इन करें। बिल बाँटने के लिए साइन इन ज़रूरी नहीं।"],
   "login.logout": ["Sign out", "Sign out", "साइन आउट"],
   "login.samePhone": ["Isi phone pe jo passkey banayi thi, wahi chalegi.", "Use the passkey you made on this phone.", "इसी फ़ोन पर जो पासकी बनाई थी, वही चलेगी।"],
   "login.stopped": ["Ruk gaya. Jab taiyaar ho, phir dabao.", "Stopped. Tap again when you're ready.", "रुक गया। जब तैयार हों, फिर दबाएँ।"],
@@ -662,7 +675,12 @@ export function langFrom(cookie: string | undefined, acceptLanguage?: string | n
   if (cookie === "en" || cookie === "hi" || cookie === "hinglish") return cookie;
   return /^\s*hi\b/i.test(acceptLanguage ?? "") ? "hi" : "en";
 }
-export const htmlLang = (l: Lang) => (l === "hi" ? "hi" : "en-IN");
+
+/** One language's words, keyed like M: what the page hands the phone. */
+export function dictFor(lang: Lang): Record<string, string> {
+  const i = idx[lang];
+  return Object.fromEntries(Object.entries(M).map(([k, v]) => [k, (v as readonly string[])[i] ?? v[1]]));
+}
 
 /** The words for an API error: its key in this language when it sent one, else its English text. */
 export function errText(j: { error?: string; code?: string } | null | undefined, t: (k: Key, v?: Vars) => string): string {

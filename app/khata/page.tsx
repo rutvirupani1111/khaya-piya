@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
-import Link from "next/link";
 import { HowItWorks, KhataHome } from "@/components/khata/Home";
 import { OrderPad } from "@/components/khata/OrderPad";
 import { Tiffin } from "@/components/khata/art";
+import { AppHeader } from "@/components/ui";
 import { history, listGroups } from "@/lib/db/tenant";
 import { currentUser } from "@/lib/server/auth";
 import { langFrom, tr } from "@/lib/i18n";
@@ -16,19 +16,17 @@ export default async function Page() {
   if (!user) {
     const lang = langFrom((await cookies()).get("kp_lang")?.value, (await headers()).get("accept-language"));
     return (
-      <main className="mx-auto min-h-dvh max-w-xl px-4 pb-16 pt-4">
-        <Link href="/" className="tap press inline-flex items-center gap-1 text-sm font-semibold">
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
-          {tr(lang, "nav.counter")}
-        </Link>
-        <section className="cloth mt-3 flex items-end gap-3 rounded-md px-5 pb-4 pt-6 shadow-xl">
-          <div className="flex-1">
-            <h1 className="display text-5xl text-[var(--haldi)]">{tr(lang, "nav.khata")}</h1>
-            <p className="hand mt-1 text-lg leading-snug">{tr(lang, "khata.hero")}</p>
+      <main className="mx-auto min-h-dvh max-w-xl px-4 pb-16">
+        <AppHeader />
+        <section className="mt-6 flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <h1 className="display text-3xl">{tr(lang, "nav.khata")}</h1>
+            <p className="mt-2 text-lg leading-snug">{tr(lang, "khata.hero")}</p>
           </div>
-          <Tiffin n={1} size={70} />
+          <Tiffin n={1} size={56} />
         </section>
         <HowItWorks />
+        <h2 className="mt-6 text-lg font-bold">{tr(lang, "login.title")}</h2>
         <OrderPad next="/khata" />
       </main>
     );

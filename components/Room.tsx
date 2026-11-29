@@ -2,17 +2,17 @@
 // The live room. The person who paid sees who owes what and who has paid; each friend picks their name, ticks what
 // they had, and pays their exact share by UPI.
 import { AnimatePresence, m } from "motion/react";
-import qrcode from "qrcode-generator";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { kvGet, kvSet } from "@/lib/draft";
 import { amountParam, chargeAmount, rupees, scopeTotal, toPaise, type Charge } from "@/lib/money";
 import { problemsOf } from "@/lib/money/check";
-import { errText, hasKey, type Key } from "@/lib/i18n";
+import type { Key } from "@/lib/i18n";
+import { errText } from "@/lib/words";
 import { actorTag, applyOp, billOf, isSettled, owedOf, paidOf, type Actor, type Op, type Snapshot } from "@/lib/room/ops";
 import { upiName } from "@/lib/upi";
 import { Money } from "./art";
 import { usePrefs } from "./Prefs";
-import { AppHeader, Confirm, PersonBadge, Sheet, StepHeader, Tick, badgesFor, useSnack } from "./ui";
+import { AppHeader, Confirm, DemoGuide, PersonBadge, Sheet, StepHeader, Tick, badgesFor, useSnack } from "./ui";
 
 type Snap = Snapshot & { me: Actor };
 const money = (p: number) => `${p < 0 ? "−" : ""}₹${rupees(Math.abs(p))}`;
@@ -31,11 +31,23 @@ function devHeader(): Record<string, string> {
   }
 }
 
-function qrSvg(text: string) {
-  const q = qrcode(0, "M");
-  q.addData(text);
-  q.make();
-  return q.createSvgTag({ cellSize: 3, margin: 2, scalable: true });
+/** A QR code, drawn by a library that is fetched only when a code is first shown. */
+function Qr({ text, label, className }: { text: string; label: string; className: string }) {
+  const [svg, setSvg] = useState("");
+  useEffect(() => {
+    let on = true;
+    import("qrcode-generator").then(({ default: qrcode }) => {
+      if (!on) return;
+      const q = qrcode(0, "M");
+      q.addData(text);
+      q.make();
+      setSvg(q.createSvgTag({ cellSize: 3, margin: 2, scalable: true }));
+    }).catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, [text]);
+  return <div className={`aspect-square ${className}`} role="img" aria-label={label} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 /**
@@ -44,6 +56,8 @@ function qrSvg(text: string) {
  * polls as a stranger and never sends anything. `onRejected` hears why the server turned a tap down.
  */
 function useRoom(initial: Snap, preview = false, onRejected?: (reason: string) => void) {
+  /** a sample room looked at as a friend: taps work on this screen only and are never sent */
+  const sim = preview && initial.isDemo;
   const [server, setServer] = useState(initial);
   const [outbox, setOutbox] = useState<Op[]>([]);
   const [failed, setFailed] = useState(false);
@@ -97,7 +111,7 @@ function useRoom(initial: Snap, preview = false, onRejected?: (reason: string) =
   })();
 
   const flush = useCallback(async () => {
-    if (sending.current || !outbox.length) return;
+    if (sim || sending.current || !outbox.length) return;
     sending.current = true;
     const batch = outbox.slice(0, 20);
     let delay = 1000;
@@ -124,7 +138,7 @@ function useRoom(initial: Snap, preview = false, onRejected?: (reason: string) =
       delay = Math.min(delay * 2, 60000);
     }
     sending.current = false;
-  }, [outbox, server.code, server.version, take]);
+  }, [outbox, server.code, server.version, take, sim]);
 
   useEffect(() => {
     flush();
@@ -137,6 +151,7 @@ function useRoom(initial: Snap, preview = false, onRejected?: (reason: string) =
 
   // polling: 2s for 30s after a change, then 5s, 10s after 2 min; paused when hidden; stops when the bill is done
   useEffect(() => {
+    if (sim) return;
     let timer: ReturnType<typeof setTimeout>;
     let stop = false;
     const done = () => server.status === "closed" || (server.status === "final" && isSettled(server));
@@ -161,14 +176,16 @@ function useRoom(initial: Snap, preview = false, onRejected?: (reason: string) =
     const vis = () => { if (!document.hidden) { clearTimeout(timer); tick(); } };
     document.addEventListener("visibilitychange", vis);
     return () => { stop = true; clearTimeout(timer); document.removeEventListener("visibilitychange", vis); };
-  }, [server, preview, take]);
+  }, [server, preview, take, sim]);
 
   const send = (op: Omit<Op, "opId">) => {
-    if (preview) return;
+    if (preview && !sim) return;
     lastChange.current = Date.now();
     setOutbox((o) => [...o, { ...op, opId: crypto.randomUUID() } as Op]);
   };
-  return { view, adopt, send, pending: outbox.length, failed, retry: flush, preview };
+  /** In a sample room's friend view: look at the room as this friend. */
+  const actAs = useCallback((memberId: string) => setServer((s) => ({ ...s, me: { isHost: false, memberId } })), []);
+  return { view, adopt, send, pending: outbox.length, failed, retry: flush, preview, sim, actAs };
 }
 type RoomApi = ReturnType<typeof useRoom>;
 
@@ -177,7 +194,8 @@ export function Room({ initial, preview = false }: { initial: Snap; preview?: bo
   const snack = useSnack();
   const room = useRoom(initial, preview, (reason) => {
     const k = `op.${reason}`;
-    snack.show(hasKey(k) ? t(k as Key) : t("op.generic"));
+    const s = t(k as Key);
+    snack.show(s !== k ? s : t("op.generic"));
   });
   // this phone handed the host controls to another phone: it stays on the bill as a viewer
   const wasHost = useRef(initial.me.isHost && !preview);
@@ -214,18 +232,37 @@ function GuestRoom({ room, handedOver }: { room: RoomApi; handedOver: boolean })
       setStale(true);
       window.history.replaceState(null, "", window.location.pathname);
     }
+    // the sample's "See what Zoya sees" opens the room as that friend
+    const seat = Number(q.get("seat"));
+    const mm = room.sim && seat ? v.members.find((x) => x.seat === seat && x.id !== v.hostMemberId) : undefined;
+    if (mm) room.actAs(mm.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const closed = v.status === "closed";
+  const meName = v.members.find((x) => x.id === me)?.name;
+  const sentNow = !!me && v.payments[me]?.state === "sent";
   return (
     <main className="mx-auto min-h-dvh max-w-xl px-4 pb-40">
       <AppHeader />
-      {v.isDemo && <p className="notice notice-warn mt-2 font-semibold">{t("room.demoNote")}</p>}
-      {room.preview && <p className="notice notice-warn mt-2">{t("room.previewNote")}</p>}
+      {room.sim && !closed ? (
+        <section className="notice notice-warn mt-2">
+          <p className="font-semibold">{meName ? t("demo.friendNote", { name: meName }) : t("room.previewNote")}</p>
+          {sentNow && <p className="mt-1">{t("demo.simSent", { name: payee })}</p>}
+          <a href={`/r/${v.code}`} className="btn btn-secondary btn-sm mt-2 bg-transparent">{t("demo.backHost", { name: payee })}</a>
+        </section>
+      ) : (
+        <>
+          {v.isDemo && !closed && <p className="notice notice-warn mt-2 font-semibold">{t("room.demoNote")}</p>}
+          {room.preview && <p className="notice notice-warn mt-2">{t("room.previewNote")}</p>}
+        </>
+      )}
       {handedOver && <p role="status" className="notice notice-ok mt-2">{t("room.handedOver")}</p>}
       {stale && <p role="alert" className="notice notice-error mt-2">{t("room.handoverStale")}</p>}
-      {v.status === "closed" && <p className="notice notice-error mt-2">{t("room.closed")}</p>}
+      {closed && <p className="notice notice-error mt-2">{t("room.closed")}</p>}
       {me ? <Joined room={room} payee={payee} /> : (
         <>
-          <h1 className="mt-4 text-[1.6rem] font-bold leading-tight">{t("guest.paid", { name: payee, total: money(total), place: v.restaurant || t("guest.theRestaurant") })}</h1>
+          {/* a closed room has had its names erased: no "Seat 1 paid" */}
+          <h1 className="mt-4 text-[1.6rem] font-bold leading-tight">{closed ? t("guest.paidClosed", { total: money(total), place: v.restaurant || t("guest.theRestaurant") }) : t("guest.paid", { name: payee, total: money(total), place: v.restaurant || t("guest.theRestaurant") })}</h1>
           {!handedOver && <JoinBox room={room} />}
           <details className="card mt-4 p-3">
             <summary className="tap flex cursor-pointer items-center font-semibold">{t("guest.whatOrdered", { n: v.items.length })}</summary>
@@ -252,6 +289,7 @@ function JoinBox({ room }: { room: RoomApi }) {
   const seats = v.members.filter((mm) => !mm.joined && mm.id !== v.hostMemberId);
   const badges = badgesFor(v.members);
   const join = async (seat: string | null, as: string) => {
+    if (room.sim && seat) return room.actAs(seat);
     if (room.preview || busy) return;
     setBusy(seat ?? "new");
     setErr("");
@@ -279,7 +317,7 @@ function JoinBox({ room }: { room: RoomApi }) {
         <ul className="mt-3 grid gap-2 min-[420px]:grid-cols-2">
           {seats.map((p) => (
             <li key={p.id}>
-              <button type="button" disabled={!!busy || room.preview} onClick={() => join(p.id, p.name)} className="btn btn-secondary w-full justify-start gap-3 text-left text-lg">
+              <button type="button" disabled={!!busy || (room.preview && !room.sim)} onClick={() => join(p.id, p.name)} className="btn btn-secondary w-full justify-start gap-3 text-left text-lg">
                 <PersonBadge seat={p.seat} label={badges[p.id]} size={32} />
                 <span className="wrap-any clamp-2 min-w-0 flex-1">{busy === p.id ? t("guest.joining") : p.name}</span>
               </button>
@@ -287,13 +325,13 @@ function JoinBox({ room }: { room: RoomApi }) {
           ))}
         </ul>
       )}
-      <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) join(null, name.trim()); }} className="mt-4">
+      {!room.sim && <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) join(null, name.trim()); }} className="mt-4">
         <label htmlFor="kp-gname" className="block font-semibold">{seats.length ? t("guest.notListed") : t("guest.yourName")}</label>
         <div className="mt-1 flex gap-2">
           <input id="kp-gname" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} autoComplete="given-name" className="field min-w-0 flex-1" />
           <button type="submit" disabled={!name.trim() || !!busy || room.preview} className="btn btn-primary shrink-0">{busy === "new" ? t("guest.joining") : t("guest.join")}</button>
         </div>
-      </form>
+      </form>}
       {slow && <p role="status" className="mt-2 text-[var(--muted)]">{t("guest.slow")}</p>}
       {err && <p role="alert" className="notice notice-error mt-2">{err}</p>}
     </section>
@@ -315,7 +353,8 @@ function Joined({ room, payee }: { room: RoomApi; payee: string }) {
   const paid = paidOf(pay);
   const owed = owedOf(v, v.bill, me);
   const locked = v.status !== "open";
-  const canClaim = !locked && pay.state === "unpaid" && !room.preview;
+  const canClaim = !locked && pay.state === "unpaid" && (!room.preview || room.sim);
+  const [more, setMore] = useState<Set<string>>(new Set());
   const share = mb?.total ?? 0;
   const mineName = v.members.find((x) => x.id === me)?.name ?? "";
   return (
@@ -354,9 +393,13 @@ function Joined({ room, payee }: { room: RoomApi; payee: string }) {
                     </span>
                   </button>
                 </div>
-                {canClaim && mine && it.qty > 1 && cl.length > 1 && (
-                  <div className="ml-9 mt-1 flex items-center gap-2 text-[15px]">
-                    <span>{countOf(mine.weight, W, it.qty) != null ? t("guest.youHad", { n: countOf(mine.weight, W, it.qty)!, of: it.qty }) : t("guest.youShares", { n: mine.weight, of: W })}</span>
+                {/* a shared plate of several: the even share is the default, "more than my share" opens the count */}
+                {canClaim && mine && it.qty > 1 && cl.length > 1 && !more.has(it.id) && mine.weight === 1 && (
+                  <button type="button" onClick={() => setMore((s) => new Set(s).add(it.id))} className="btn-quiet tap ml-7 text-[15px]">{t("guest.hadMoreQ")}</button>
+                )}
+                {canClaim && mine && it.qty > 1 && cl.length > 1 && (more.has(it.id) || mine.weight > 1) && (
+                  <div className="ml-9 mt-1 flex flex-wrap items-center gap-2 text-[15px]">
+                    <span>{countOf(mine.weight, W, it.qty) != null ? t("guest.youHad", { n: countOf(mine.weight, W, it.qty)!, of: it.qty }) : t("guest.youShares", { amount: money(line?.share ?? 0) })}</span>
                     <button type="button" aria-label={t("guest.hadLess")} disabled={mine.weight <= 1} className="btn btn-secondary btn-sm w-11 px-0" onClick={() => room.send({ type: "set_weight", itemId: it.id, memberId: me, weight: mine.weight - 1 })}>−</button>
                     <button type="button" aria-label={t("guest.hadMore")} disabled={mine.weight >= 12} className="btn btn-secondary btn-sm w-11 px-0" onClick={() => room.send({ type: "set_weight", itemId: it.id, memberId: me, weight: mine.weight + 1 })}>+</button>
                   </div>
@@ -404,7 +447,7 @@ function PayBox({ room, payee, owed, paid }: { room: RoomApi; payee: string; owe
     if (rejected) cardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [rejected, pay.rejectedAt]);
   const share = v.bill.perMember[me]?.total ?? 0;
-  if (room.preview) return null;
+  if (room.preview && !room.sim) return null;
 
   let body: React.ReactNode;
   if (share <= 0 && paid === 0) {
@@ -446,7 +489,7 @@ function PayBox({ room, payee, owed, paid }: { room: RoomApi; payee: string; owe
             </div>
             {qr && (
               <div className="mt-2 flex flex-col items-center gap-2">
-                <div className="w-48 rounded-lg bg-white p-2" role="img" aria-label={t("pay.qrAlt", { amount: money(owed), name: payee })} dangerouslySetInnerHTML={{ __html: qrSvg(url) }} />
+                <Qr className="w-48 rounded-lg bg-white p-2" label={t("pay.qrAlt", { amount: money(owed), name: payee })} text={url} />
                 <p className="text-sm text-[var(--muted)]">{v.vpaMasked}</p>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={async () => { await navigator.clipboard.writeText(vpa).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? t("copied") : t("pay.copy")}</button>
               </div>
@@ -520,7 +563,11 @@ function HostRoom({ room }: { room: RoomApi }) {
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-start lg:gap-10">
         <div className="min-w-0">
           <StepHeader step={4} />
-          {v.isDemo && <p className="notice notice-warn mt-3 font-semibold">{t("host.demoNote")}</p>}
+          {v.isDemo && v.status !== "closed" && (
+            <DemoGuide at={4} onReset={() => window.location.assign("/demo")}>
+              {friends[0] && <a href={`/r/${v.code}?as=guest&seat=${friends[0].seat}`} className="btn btn-secondary btn-sm mt-2 bg-transparent">{t("demo.step4Btn", { name: nameOf(friends[0]) })}</a>}
+            </DemoGuide>
+          )}
           <h1 className="display wrap-any mt-4 text-3xl">{v.restaurant || t("host.yourBill")}</h1>
           <p className="mt-1 text-lg"><span className="font-bold">{t("host.collected", { got: money(collected), of: money(toCollect) })}</span></p>
           <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[var(--line)]" role="progressbar" aria-valuemin={0} aria-valuemax={toCollect} aria-valuenow={collected} aria-label={t("host.progress")}>
@@ -537,7 +584,7 @@ function HostRoom({ room }: { room: RoomApi }) {
               </div>
               {qr && (
                 <div className="mt-3 flex flex-col items-center gap-1">
-                  <div className="w-52 rounded-lg bg-white p-2" role="img" aria-label={t("host.qrAlt")} dangerouslySetInnerHTML={{ __html: qrSvg(link) }} />
+                  <Qr className="w-52 rounded-lg bg-white p-2" label={t("host.qrAlt")} text={link} />
                   <p className="text-sm text-[var(--muted)]">{t("host.qrSub")}</p>
                 </div>
               )}
@@ -692,7 +739,7 @@ function HostRoom({ room }: { room: RoomApi }) {
           <details className="card mt-4 p-3">
             <summary className="tap flex cursor-pointer items-center font-semibold">{t("host.more")}</summary>
             <div className="mt-2 grid gap-2">
-              <a href={`/r/${v.code}?as=guest`} target="_blank" rel="noopener" className="btn btn-secondary justify-start">{t("host.friendView")}</a>
+              <a href={v.isDemo && friends[0] ? `/r/${v.code}?as=guest&seat=${friends[0].seat}` : `/r/${v.code}?as=guest`} target={v.isDemo ? undefined : "_blank"} rel="noopener" className="btn btn-secondary justify-start">{t("host.friendView")}</a>
               {v.status === "open" && <button type="button" className="btn btn-secondary justify-start" onClick={() => room.send({ type: "lock" })}>{t("host.lock")}</button>}
               {v.status === "locked" && <button type="button" className="btn btn-secondary justify-start" onClick={() => room.send({ type: "unlock" })}>{t("host.unlock")}</button>}
               {editable && (
@@ -973,7 +1020,7 @@ function Handover({ code }: { code: string }) {
         <button type="button" disabled={busy} onClick={make} className="btn btn-primary mt-2 w-full">{busy ? t("loading") : link ? t("handover.again") : t("handover.make")}</button>
       ) : (
         <div className="mt-2 flex flex-col items-center gap-2">
-          <div className="w-44 rounded-lg bg-white p-2" role="img" aria-label={t("handover.qrAlt")} dangerouslySetInnerHTML={{ __html: qrSvg(link.url) }} />
+          <Qr className="w-44 rounded-lg bg-white p-2" label={t("handover.qrAlt")} text={link.url} />
           <p className="text-[15px]">{t("handover.left", { n: left })}</p>
           <button type="button" onClick={async () => { await navigator.clipboard.writeText(link.url).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="btn btn-secondary btn-sm">{copied ? t("copied") : t("handover.copy")}</button>
         </div>

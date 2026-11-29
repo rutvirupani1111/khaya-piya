@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { chargeAmount, computeBill, rupees, scopeTotal, toPaise, type Charge, type ChargeKind } from "@/lib/money";
 import { problemsOf, type Problem } from "@/lib/money/check";
 import { DEMO_HOST, isPlaceholder, kvGet, kvSet, uid, type Draft } from "@/lib/draft";
-import { errText } from "@/lib/i18n";
+import { errText } from "@/lib/words";
 import { Money } from "../art";
 import { Tiffin, tiffinInk } from "../khata/art";
 import { usePrefs } from "../Prefs";
@@ -125,7 +125,7 @@ export function Charges({ localId }: { localId: string }) {
       const names = p.chargeIds.map((id) => d.charges.find((c) => c.id === id)).filter((c): c is Charge => !!c).map(labelOf);
       return (
         <div className="notice notice-warn">
-          <p>{t("prob.off", { list: names.join(", "), amount: money(p.amount), shares: money(bill.sharesTotal), printed: money(d.printedTotal ?? 0) })}</p>
+          <p>{t(names.length === 1 ? "prob.offOne" : "prob.off", { list: names.join(", "), amount: money(p.amount), shares: money(bill.sharesTotal), printed: money(d.printedTotal ?? 0) })}</p>
           <button type="button" onClick={() => update((x) => ({ ...x, charges: x.charges.map((c) => (p.chargeIds.includes(c.id) ? { ...c, included: false, removed: false } : c)) }))} className="btn btn-secondary btn-sm mt-2 bg-transparent">{t("prob.turnOn")}</button>
         </div>
       );
@@ -144,7 +144,11 @@ export function Charges({ localId }: { localId: string }) {
     update((x) => ({ ...x, charges: x.charges.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
   }
 
-  const reason = !ok ? t("send.fixFirst") : !payee.trim() ? t("send.needName") : payeeBad ? t("room.payeeBad") : !d.demo && !VPA_OK.test(vpa.trim()) ? t("send.needVpa") : "";
+  const chargesSum = d.charges.reduce((a, c) => a + (bill.chargeAmounts[c.id] ?? 0), 0) + bill.autoRoundoff;
+  // say what is wrong, not just that something is
+  const firstProblem = problems[0]?.kind;
+  const fixWhy = firstProblem === "off" ? t("send.fixOff") : firstProblem === "gap" ? t("send.fixGap") : firstProblem === "unclaimed" ? t("send.fixDishes") : t("send.fixFirst");
+  const reason = !ok ? fixWhy : !payee.trim() ? t("send.needName") : payeeBad ? t("room.payeeBad") : !d.demo && !VPA_OK.test(vpa.trim()) ? t("send.needVpa") : "";
 
   return (
     <main className="mx-auto min-h-dvh max-w-xl px-4 pb-40 lg:max-w-6xl lg:pb-16">
@@ -153,59 +157,29 @@ export function Charges({ localId }: { localId: string }) {
         <div className="min-w-0">
           <StepHeader step={3} back={`/bill/${d.id}`} backLabel={t("back.who")} />
           {d.demo && <DemoGuide at={3} onReset={() => router.replace("/demo")} />}
-          <h1 className="display mt-4 text-3xl">{t("charges.title")}</h1>
+          <h1 id="kp-each" className="display mt-4 text-3xl">{t("charges.each")}</h1>
           <p className="mt-1 text-[var(--muted)]">{t("charges.sub")}</p>
-
-          <section className="card mt-4" aria-label={t("charges.title")}>
-            {d.charges.length === 0 ? (
-              <p className="p-4 text-[var(--muted)]">{t("charges.none")}</p>
-            ) : (
-              <ul className="divide-y divide-[var(--line)]">
-                {d.charges.map((c) => {
-                  const amt = bill.chargeAmounts[c.id] ?? 0;
-                  const on = c.scope ? c.scope.map(dishName).filter(Boolean) : null;
-                  const where = !on ? t("charges.onAll") : on.length <= 2 ? t("charges.onList", { list: on.join(", ") }) : t("charges.onN", { n: on.length });
-                  return (
-                    <li key={c.id}>
-                      <button type="button" onClick={() => setOpen(c.id)} className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-[var(--hover)]">
-                        <span className="min-w-0 flex-1">
-                          <span className="wrap-any block font-semibold leading-snug">{labelOf(c)}{c.mode === "percent" ? ` (${c.value / 100}%)` : ""}</span>
-                          <span className="block text-[15px] text-[var(--muted)]">{where} · {c.split === "equal" ? t("charges.equal") : t("charges.prop")}</span>
-                        </span>
-                        <Money p={amt} className="num shrink-0 font-semibold" />
-                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0 opacity-60"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                      </button>
-                    </li>
-                  );
-                })}
-                {bill.autoRoundoff !== 0 && (
-                  <li className="flex items-center gap-3 px-4 py-2.5">
-                    <span className="min-w-0 flex-1"><span className="block font-semibold">{t("charges.roundoff")}</span><span className="block text-[15px] text-[var(--muted)]">{t("charges.roundoffSub")}</span></span>
-                    <Money p={bill.autoRoundoff} sign className="num shrink-0 font-semibold" />
-                  </li>
-                )}
-              </ul>
-            )}
-            <div className="border-t border-[var(--line)] p-2">
-              <button type="button" onClick={() => setAdding(true)} className="btn btn-quiet w-full justify-start">{t("charges.add")}</button>
-            </div>
-          </section>
 
           <section className="mt-4 space-y-2" aria-live="polite">
             {ok ? (
-              <p className="notice notice-ok flex items-center gap-2 font-semibold text-[var(--green)]"><Tick />{d.printedTotal != null ? t("charges.match", { total: money(bill.sharesTotal) }) : t("charges.matchNoTotal", { total: money(bill.sharesTotal) })}</p>
+              <p className="notice notice-ok flex flex-wrap items-center gap-x-2 font-semibold text-[var(--green)]">
+                <Tick />
+                <span className="min-w-0 flex-1">{d.printedTotal != null ? t("charges.match", { total: money(bill.sharesTotal) }) : t("charges.matchNoTotal", { total: money(bill.sharesTotal) })}</span>
+                <button type="button" onClick={() => setTotalSheet(true)} className="btn-quiet tap text-[15px] text-[var(--text)]">{d.printedTotal != null ? t("charges.changeTotal") : t("charges.addTotal")}</button>
+              </p>
             ) : (
-              problems.map((p, i) => <div key={`${p.kind}-${i}`}>{problemLine(p)}</div>)
+              <>
+                {problems.map((p, i) => <div key={`${p.kind}-${i}`}>{problemLine(p)}</div>)}
+                <p className="flex flex-wrap items-center gap-x-2 text-[15px]">
+                  <span>{t("charges.billTotal")}: <b className="num">{d.printedTotal != null ? money(d.printedTotal) : t("charges.noTotal")}</b></span>
+                  <button type="button" onClick={() => setTotalSheet(true)} className="btn-quiet tap text-[15px]">{d.printedTotal != null ? t("charges.changeTotal") : t("charges.addTotal")}</button>
+                </p>
+              </>
             )}
-            <p className="flex flex-wrap items-center gap-x-2 text-[15px]">
-              <span>{t("charges.billTotal")}: <b className="num">{d.printedTotal != null ? money(d.printedTotal) : t("charges.noTotal")}</b></span>
-              <button type="button" onClick={() => setTotalSheet(true)} className="btn-quiet tap text-[15px]">{d.printedTotal != null ? t("charges.changeTotal") : t("charges.addTotal")}</button>
-            </p>
           </section>
 
-          <section className="mt-6" aria-labelledby="kp-each">
-            <h2 id="kp-each" className="text-lg font-bold">{t("charges.each")}</h2>
-            <ul className="mt-2 grid grid-cols-1 gap-2 min-[400px]:grid-cols-2">
+          <section className="mt-4" aria-labelledby="kp-each">
+            <ul className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2">
               {d.members.map((mm) => {
                 const p = bill.perMember[mm.id];
                 const coins = bill.bonuses.filter((b) => b.memberId === mm.id);
@@ -234,6 +208,50 @@ export function Charges({ localId }: { localId: string }) {
               })}
             </ul>
           </section>
+
+          {/* the bill's taxes, folded under the shares; open when one of them needs a look */}
+          <details className="card mt-4" open={!ok || undefined}>
+            <summary className="tap flex cursor-pointer items-center gap-3 px-4 py-3 font-semibold">
+              <span className="min-w-0 flex-1">{t("charges.title")}</span>
+              <Money p={chargesSum} sign className="num shrink-0" />
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0 opacity-60"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </summary>
+            {d.charges.length === 0 ? (
+              <p className="border-t border-[var(--line)] px-4 py-3 text-[var(--muted)]">{t("charges.none")}</p>
+            ) : (
+              <ul className="divide-y divide-[var(--line)] border-t border-[var(--line)]">
+                {d.charges.map((c) => {
+                  const amt = bill.chargeAmounts[c.id] ?? 0;
+                  const off = c.included || c.removed;
+                  const on = c.scope ? c.scope.map(dishName).filter(Boolean) : null;
+                  // only what differs from the usual (whole bill, split by what each had) gets a second line
+                  const where = !on ? "" : on.length <= 2 ? t("charges.onList", { list: on.join(", ") }) : t("charges.onN", { n: on.length });
+                  const sub = [where, c.split === "equal" ? t("charges.equal") : ""].filter(Boolean).join(" · ");
+                  return (
+                    <li key={c.id}>
+                      <button type="button" onClick={() => setOpen(c.id)} className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-[var(--hover)]">
+                        <span className="min-w-0 flex-1">
+                          <span className="wrap-any block font-semibold leading-snug">{labelOf(c)}{c.mode === "percent" ? ` (${c.value / 100}%)` : ""}</span>
+                          {sub && <span className="block text-[15px] text-[var(--muted)]">{sub}</span>}
+                        </span>
+                        {off ? <span className="shrink-0 rounded-md border border-[var(--line-strong)] px-2 py-0.5 text-sm font-bold">{t("charges.off")}</span> : <Money p={amt} sign className="num shrink-0 font-semibold" />}
+                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0 opacity-60"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                      </button>
+                    </li>
+                  );
+                })}
+                {bill.autoRoundoff !== 0 && (
+                  <li className="flex items-center gap-3 px-4 py-2.5">
+                    <span className="min-w-0 flex-1"><span className="block font-semibold">{t("charges.roundoff")}</span><span className="block text-[15px] text-[var(--muted)]">{t("charges.roundoffSub")}</span></span>
+                    <Money p={bill.autoRoundoff} sign className="num shrink-0 font-semibold" />
+                  </li>
+                )}
+              </ul>
+            )}
+            <div className="border-t border-[var(--line)] p-2">
+              <button type="button" onClick={() => setAdding(true)} className="btn btn-quiet w-full justify-start">{t("charges.add")}</button>
+            </div>
+          </details>
         </div>
 
         <aside className="min-w-0 lg:sticky lg:top-4">
@@ -262,7 +280,7 @@ export function Charges({ localId }: { localId: string }) {
           <BottomBar>
             {canUndo && <button type="button" onClick={undo} className="btn btn-secondary">{t("undo")}</button>}
             <div className="min-w-0 flex-1">
-              <button type="button" aria-disabled={!ok || !formReady || busy} aria-describedby={reason ? "kp-send-why" : undefined} onClick={openRoom} className={`btn btn-primary w-full text-lg ${d.demo && ok && formReady ? "guide-next" : ""}`}>
+              <button type="button" aria-disabled={!ok || !formReady || busy} aria-describedby={reason ? "kp-send-why" : undefined} onClick={openRoom} className="btn btn-primary w-full text-lg">
                 {busy ? t("send.opening") : t("send.cta")}
               </button>
               {reason && <p id="kp-send-why" className="mt-1 text-center text-sm text-[var(--muted)]">{reason}</p>}
@@ -273,7 +291,7 @@ export function Charges({ localId }: { localId: string }) {
 
       <AnimatePresence>
         {open && (
-          <ChargeSheet key={open} d={d} chargeId={open} labelOf={labelOf} onClose={() => setOpen(null)} update={update}
+          <ChargeSheet key={open} d={d} gapNow={bill.diff} chargeId={open} labelOf={labelOf} onClose={() => setOpen(null)} update={update}
             onRemoved={(name) => snack.show(t("charges.removed", { name }), undo)} />
         )}
       </AnimatePresence>
@@ -303,7 +321,7 @@ function TotalChoice({ printed, next, value, onChange, changedLabel, keptLabel }
 }
 
 /** One charge: its amount, the dishes it applies to, and how it is split. Remove asks first. */
-function ChargeSheet({ d, chargeId, labelOf, onClose, update, onRemoved }: { d: Draft; chargeId: string; labelOf: (c: Charge) => string; onClose: () => void; update: (fn: (d: Draft) => Draft) => void; onRemoved: (name: string) => void }) {
+function ChargeSheet({ d, gapNow, chargeId, labelOf, onClose, update, onRemoved }: { d: Draft; gapNow: number; chargeId: string; labelOf: (c: Charge) => string; onClose: () => void; update: (fn: (d: Draft) => Draft) => void; onRemoved: (name: string) => void }) {
   const { t } = usePrefs();
   const c = d.charges.find((x) => x.id === chargeId);
   const [val, setVal] = useState(c ? (Math.abs(c.value) / 100).toFixed(2).replace(/\.00$/, c.mode === "percent" ? "" : ".00") : "");
@@ -333,14 +351,20 @@ function ChargeSheet({ d, chargeId, labelOf, onClose, update, onRemoved }: { d: 
       printedTotal: x.printedTotal != null && !keepTotal ? x.printedTotal + delta : x.printedTotal,
       charges: x.charges.map((y) => (y.id === c.id ? draft : y)),
     }));
+  /**
+   * "The total stays" is offered only when it closes a gap the bill already has: the lines are over the printed
+   * total by exactly this change. Anywhere else it would open a gap, so the total simply moves with the charge
+   * (Undo puts both back). The sample bill always adds up, so it never asks.
+   */
+  const keepable = (change: number) => !d.demo && d.printedTotal != null && change !== 0 && gapNow === change;
   const save = () => {
     if (typed == null) return setErr(c.mode === "percent" ? t("charge.badPercent") : t("charge.badAmount"));
     if (c.mode === "percent" && typed > 10000) return setErr(t("charge.badPercent"));
-    if (delta !== 0 && d.printedTotal != null) {
-      setChoice("change");
+    if (keepable(delta)) {
+      setChoice("keep");
       return setConfirm("save");
     }
-    apply(true);
+    apply(false);
     onClose();
   };
   const remove = (keepTotal: boolean) => {
@@ -391,7 +415,7 @@ function ChargeSheet({ d, chargeId, labelOf, onClose, update, onRemoved }: { d: 
       </fieldset>
 
       <div className="mt-5 flex flex-wrap gap-2">
-        <button type="button" onClick={() => { setChoice("change"); setConfirm("remove"); }} className="btn btn-danger">{t("charge.remove")}</button>
+        <button type="button" onClick={() => { if (!keepable(-now)) return remove(false); setChoice("keep"); setConfirm("remove"); }} className="btn btn-danger">{t("charge.remove")}</button>
         <button type="button" onClick={save} className="btn btn-primary flex-1">{t("save")}</button>
       </div>
 

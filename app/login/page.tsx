@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { OrderPad } from "@/components/khata/OrderPad";
+import { AppHeader } from "@/components/ui";
 import { langFrom, tr } from "@/lib/i18n";
 import { currentUser } from "@/lib/server/auth";
 
@@ -31,11 +31,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ n
   if (user) redirect(next);
   const lang = langFrom(c.get("kp_lang")?.value, h.get("accept-language"));
   return (
-    <main className="mx-auto min-h-dvh max-w-xl px-4 pb-16 pt-4">
-      <Link href="/" className="tap inline-flex items-center gap-1 font-semibold">
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
-        {tr(lang, "login.backHome")}
-      </Link>
+    <main className="mx-auto min-h-dvh max-w-xl px-4 pb-16">
+      <AppHeader />
+      <h1 className="display mt-6 text-3xl">{tr(lang, "login.title")}</h1>
+      <p className="mt-2 text-lg leading-snug">{tr(lang, "login.why")}</p>
       <OrderPad next={next} />
     </main>
   );

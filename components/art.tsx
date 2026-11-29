@@ -172,7 +172,7 @@ export function Money({ p, sign, className }: { p: number; sign?: boolean; class
     <span className={className}>
       {neg ? "−" : sign ? "+" : ""}
       <span className="rupee">₹</span>
-      <span className="mono">{v}</span>
+      {v}
     </span>
   );
 }

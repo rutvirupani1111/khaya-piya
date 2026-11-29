@@ -3,6 +3,7 @@
 import { AnimatePresence, m } from "motion/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { PLACEHOLDER, isPlaceholder } from "@/lib/draft";
 import { ink } from "./art";
 import { LangSelect, SettingsMenu, usePrefs } from "./Prefs";
 import { useSheet } from "./useSheet";
@@ -23,6 +24,8 @@ export function firstGrapheme(name: string) {
 
 /** Badges for a table: one letter each, or two where two people would otherwise share a letter. */
 export function badgesFor(people: { id: string; name: string }[]): Record<string, string> {
+  // the host's unnamed seat shows as "You", so its letter is Y, whatever older versions stored ("Main")
+  people = people.map((p) => (isPlaceholder(p.name) ? { ...p, name: PLACEHOLDER } : p));
   const first = (n: string) => firstGrapheme(n);
   const two = (n: string) => {
     const words = n.trim().split(/\s+/).filter(Boolean);
@@ -183,30 +186,41 @@ export function useSnack() {
   return { show: (text: string, undo?: () => void) => setSnack({ text, undo, k: Date.now() }), node };
 }
 
+const DEMO_STEPS = ["demo.try1", "demo.try2", "demo.try3", "demo.try4"] as const;
+
 /**
- * The demo's banner: what this is in one line, three "try this" steps with the current one marked, and a reset.
- * `at` is the step the person is on; steps before it are ticked.
+ * The demo's guide. On the first screen: what this is in one line and the four steps, matching the step bar.
+ * After that it shrinks to one line with the current step, so the task itself stays on the first screen.
+ * `children` is the step's own button (step 4: see what a friend sees).
  */
-export function DemoGuide({ at, onReset, done = false }: { at: 1 | 2 | 3; onReset: () => void; done?: boolean }) {
+export function DemoGuide({ at, onReset, done = false, children }: { at: 1 | 2 | 3 | 4; onReset: () => void; done?: boolean; children?: React.ReactNode }) {
   const { t } = usePrefs();
-  const steps = ["demo.try1", "demo.try2", "demo.try3"] as const;
+  const reset = <button type="button" onClick={onReset} className="btn-quiet tap -my-2 shrink-0 text-sm">{t("demo.reset")}</button>;
+  if (at > 1) {
+    return (
+      <section aria-label={t("demo.label")} className="notice notice-warn mt-3">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <p className="min-w-0 flex-1"><b>{t("demo.label")}:</b> {done ? t("demo.doneNext") : t(DEMO_STEPS[at - 1])}</p>
+          {reset}
+        </div>
+        {children}
+      </section>
+    );
+  }
   return (
     <section aria-label={t("demo.label")} className="notice notice-warn mt-3">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
         <p className="min-w-0 flex-1 font-semibold">{t("demo.banner")}</p>
-        <button type="button" onClick={onReset} className="btn-quiet tap -my-2 shrink-0 text-sm">{t("demo.reset")}</button>
+        {reset}
       </div>
       <ol className="mt-1.5 space-y-1 text-[15px]">
-        {steps.map((k, i) => {
-          const n = i + 1;
-          const state = n < at || (n === at && done) ? "done" : n === at ? "now" : "later";
+        {DEMO_STEPS.map((k, i) => {
+          const now = i === 0;
           return (
-            <li key={k} className={`flex items-start gap-2 ${state === "later" ? "opacity-75" : ""}`} aria-current={state === "now" ? "step" : undefined}>
-              <span className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-xs font-bold ${state === "done" ? "bg-[var(--green)] text-[var(--surface)]" : state === "now" ? "bg-[var(--warn-text)] text-[var(--warn-bg)]" : "border border-current"}`}>
-                {state === "done" ? <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.4 8 3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg> : n}
-              </span>
-              <span className={state === "now" ? "font-semibold" : ""}>
-                <span className="sr-only">{state === "done" ? t("demo.done") : state === "now" ? t("demo.now") : ""} </span>
+            <li key={k} className="flex items-start gap-2" aria-current={now ? "step" : undefined}>
+              <span className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-xs font-bold ${now ? "bg-[var(--warn-text)] text-[var(--warn-bg)]" : "border border-current"}`}>{i + 1}</span>
+              <span className={now ? "font-semibold" : ""}>
+                {now && <span className="sr-only">{t("demo.now")} </span>}
                 {t(k)}
               </span>
             </li>

@@ -2,7 +2,8 @@
 import { LazyMotion, domAnimation, MotionConfig } from "motion/react";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { LANGS, htmlLang, tr, type Key, type Lang, type Vars } from "@/lib/i18n";
+import type { Key, Lang, Vars } from "@/lib/i18n";
+import { LANGS, htmlLang, setCurrentWords, word, type Dict } from "@/lib/words";
 
 interface P {
   lang: Lang;
@@ -27,8 +28,10 @@ function readFast() {
 const Ctx = createContext<P | null>(null);
 export const usePrefs = () => useContext(Ctx)!;
 
-export function Prefs({ lang: initial, children }: { lang: Lang; children: React.ReactNode }) {
+export function Prefs({ lang: initial, dict: initialDict, children }: { lang: Lang; dict: Dict; children: React.ReactNode }) {
   const [lang, setL] = useState<Lang>(initial);
+  const [dict, setDict] = useState<Dict>(initialDict);
+  useEffect(() => setCurrentWords(dict), [dict]);
   const [calm, setC] = useState(false);
   const [lite, setLite] = useState(false);
   const [fast, setFast] = useState(false);
@@ -67,9 +70,16 @@ export function Prefs({ lang: initial, children }: { lang: Lang; children: React
   }, []);
   const setLang = (l: Lang) => {
     document.cookie = `kp_lang=${l}; path=/; max-age=31536000; samesite=lax`;
-    document.documentElement.lang = htmlLang(l);
-    document.documentElement.dataset.lang = l;
-    setL(l);
+    // the other language's words come from the server only when asked for
+    fetch(`/i18n/${l}`)
+      .then((r) => (r.ok ? (r.json() as Promise<Dict>) : Promise.reject()))
+      .then((d) => {
+        document.documentElement.lang = htmlLang(l);
+        document.documentElement.dataset.lang = l;
+        setDict(d);
+        setL(l);
+      })
+      .catch(() => window.location.reload());
   };
   const setCalm = (v: boolean) => {
     try {
@@ -86,7 +96,7 @@ export function Prefs({ lang: initial, children }: { lang: Lang; children: React
     setDark(!isDark);
   }, []);
   return (
-    <Ctx.Provider value={{ lang, t: (k, v) => tr(lang, k, v), calm, setCalm, setLang, dark, toggleTheme, lite, fast }}>
+    <Ctx.Provider value={{ lang, t: (k, v) => word(k, v, dict), calm, setCalm, setLang, dark, toggleTheme, lite, fast }}>
       <LazyMotion features={domAnimation}>
         <MotionConfig reducedMotion={calm ? "always" : "never"}>{children}</MotionConfig>
       </LazyMotion>
