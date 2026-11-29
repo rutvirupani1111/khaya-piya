@@ -522,8 +522,9 @@ function EntryRow({ r, nameOf, seatOf, open, onToggle, onStrike, onRestore, onPu
     ? `${t("khata.struckBy")}: ${r.deletedBy ?? "Kisi"} ne, ${fmtWhen(r.deletedAt!)}`
     : r.kind === "settlement" ? "hisaab barabar" : r.kind === "bill" ? `${nameOf(r.payerId)} ne bill bhara · ${r.shares.length} log${r.roomCode ? ` · room ${r.roomCode}` : ""}` : `${nameOf(r.payerId)} ne diye · ${r.shares.length} log`;
   return (
-    <m.li layout initial={{ opacity: 0, x: -14 }} animate={{ opacity: struck ? 0.55 : 1, x: 0 }} exit={{ opacity: 0, height: 0 }} transition={soft} className="overflow-hidden">
-      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-start gap-2 pr-3 text-left hover:bg-[#1B1A170a]">
+    <m.li layout initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, height: 0 }} transition={soft} className="overflow-hidden">
+      {/* only the struck line fades; its Wapas lao / mitao buttons stay at full strength */}
+      <button type="button" onClick={onToggle} aria-expanded={open} className={`flex w-full items-start gap-2 pr-3 text-left transition-opacity hover:bg-[#1B1A170a] ${struck ? "opacity-60" : ""}`}>
         <span className="mono ledger-row w-[46px] shrink-0 text-center text-[11px] text-[#A61E1E]">{fmtDate(r.createdAt)}</span>
         <span className="relative min-w-0 flex-1 pl-2">
           <span className="hand ledger-row block truncate text-lg font-bold">
