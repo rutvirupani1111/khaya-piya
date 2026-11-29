@@ -124,6 +124,11 @@ export function chargeAmount(c: Charge, items: Item[], ignoreOff = false): numbe
   return a;
 }
 
+function gcd(a: number, b: number): number {
+  while (b) [a, b] = [b, a % b];
+  return a;
+}
+
 export function computeBill(input: BillInput): BillResult {
   const members = [...input.members].sort((a, b) => a.seat - b.seat);
   const per: Record<string, MemberBill> = {};
@@ -140,6 +145,8 @@ export function computeBill(input: BillInput): BillResult {
 
   // 1. item shares; unclaimed items go to a pseudo-member so charges are not inflated for claimers
   const itemShare: Record<string, Record<string, number>> = {};
+  /** each dish's claims before rounding: [holder, weight] and the weights' sum */
+  const itemClaims: Record<string, { W: number; of: [string, number][] }> = {};
   const unclaimed: string[] = [];
   let itemsTotal = 0;
   for (const it of input.items) {
@@ -150,9 +157,11 @@ export function computeBill(input: BillInput): BillResult {
     if (cl.length === 0) {
       unclaimed.push(it.id);
       itemShare[it.id][UNCLAIMED] = it.amount;
+      itemClaims[it.id] = { W: 1, of: [[UNCLAIMED, 1]] };
       continue;
     }
     const W = cl.reduce((a, c) => a + c.weight, 0);
+    itemClaims[it.id] = { W, of: cl.map((c) => [c.memberId, c.weight]) };
     const { shares, bonus } = allocate(it.amount, cl.map((c) => c.weight), cl.map((c) => seatOf(c.memberId)), givenOf(cl.map((c) => c.memberId)));
     cl.forEach((c, k) => {
       take(c.memberId, bonus[k], it.amount < 0);
@@ -177,13 +186,36 @@ export function computeBill(input: BillInput): BillResult {
       if (scope && !scope.has(it.id)) continue;
       for (const [h, s] of Object.entries(itemShare[it.id] || {})) base[h] = (base[h] || 0) + s;
     }
+    // What each person had before any rounding, over one common denominator. Weighting a tax by the rounded dish
+    // shares would hand the spare paisa of every tax to whoever got the spare paisa of the dishes; with the exact
+    // amounts, three people sharing everything equally pay exactly the same. Very mixed splits fall back to the
+    // rounded shares rather than risk numbers too large to hold exactly.
+    let L = 1;
+    for (const it of input.items) {
+      if (scope && !scope.has(it.id)) continue;
+      const W = itemClaims[it.id]?.W ?? 1;
+      L = (L / gcd(L, W)) * W;
+      if (L > 1e6) break;
+    }
+    let exact: Record<string, number> | null = null;
+    if (L <= 1e6) {
+      exact = {};
+      for (const it of input.items) {
+        if (scope && !scope.has(it.id)) continue;
+        const ic = itemClaims[it.id];
+        if (!ic) continue;
+        for (const [h, w] of ic.of) exact[h] = (exact[h] || 0) + it.amount * w * (L / ic.W);
+      }
+      const sum = Object.values(exact).reduce((a, b) => a + Math.abs(b), 0);
+      if (!Number.isSafeInteger(sum) || sum > 2 ** 50 || holders.some((h) => (exact![h] || 0) > 0 !== base[h] > 0)) exact = null;
+    }
     const ids = holders.filter((h) => base[h] > 0);
     // nobody to charge: the charge applies to no dish, or only to dishes worth nothing
     if (!ids.length) {
       chargeErrors.push(c.id);
       return;
     }
-    const weights = ids.map((h) => (c.split === "equal" ? (h === UNCLAIMED ? 0 : 1) : base[h]));
+    const weights = ids.map((h) => (c.split === "equal" ? (h === UNCLAIMED ? 0 : 1) : exact ? exact[h] : base[h]));
     if (c.split === "equal" && ids.includes(UNCLAIMED)) {
       // equal split among claimers only; the unclaimed part waits as a proportional slice
       const uncl = base[UNCLAIMED];

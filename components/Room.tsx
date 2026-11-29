@@ -569,10 +569,13 @@ function HostRoom({ room }: { room: RoomApi }) {
             </DemoGuide>
           )}
           <h1 className="display wrap-any mt-4 text-3xl">{v.restaurant || t("host.yourBill")}</h1>
+          {/* a closed room has had its names erased: no running total, no "Seat 1" list */}
+          {v.status !== "closed" && <>
           <p className="mt-1 text-lg"><span className="font-bold">{t("host.collected", { got: money(collected), of: money(toCollect) })}</span></p>
           <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[var(--line)]" role="progressbar" aria-valuemin={0} aria-valuemax={toCollect} aria-valuenow={collected} aria-label={t("host.progress")}>
             <div className="h-full rounded-full bg-[var(--green)]" style={{ width: `${toCollect ? Math.min(100, (collected / toCollect) * 100) : 0}%` }} />
           </div>
+          </>}
           {statusWord && <p className="mt-2 font-semibold text-[var(--muted)]">{statusWord}</p>}
 
           {v.status !== "closed" && (
@@ -610,7 +613,7 @@ function HostRoom({ room }: { room: RoomApi }) {
                 }
                 if (p.kind === "off") return (
                   <div key={i} className="notice notice-warn">
-                    <p>{t("prob.off", { list: p.chargeIds.map((id) => v.charges.find((c) => c.id === id)?.label ?? "").join(", "), amount: money(p.amount), shares: money(v.bill.sharesTotal), printed: money(v.printedTotal ?? 0) })}</p>
+                    <p>{t(p.chargeIds.length === 1 ? "prob.offOne" : "prob.off", { list: p.chargeIds.map((id) => v.charges.find((c) => c.id === id)?.label ?? "").join(", "), amount: money(p.amount), shares: money(v.bill.sharesTotal), printed: money(v.printedTotal ?? 0) })}</p>
                     <button type="button" disabled={!editable} onClick={() => p.chargeIds.forEach((id) => { const c = v.charges.find((x) => x.id === id); if (c) room.send({ type: "set_charge", charge: { ...c, included: false, removed: false } }); })} className="btn btn-secondary btn-sm mt-2 bg-transparent">{t("prob.turnOn")}</button>
                   </div>
                 );
@@ -625,6 +628,7 @@ function HostRoom({ room }: { room: RoomApi }) {
             </section>
           )}
 
+          {v.status !== "closed" && <>
           <section className="card mt-4" aria-labelledby="kp-who">
             <h2 id="kp-who" className="px-4 pt-3 text-lg font-bold">{t("host.people")}</h2>
             <ul className="divide-y divide-[var(--line)]">
@@ -688,6 +692,7 @@ function HostRoom({ room }: { room: RoomApi }) {
             )}
           </section>
           <p className="mt-2 text-[15px] text-[var(--muted)]">{t("host.yourPart", { amount: money(hostTotal) })}</p>
+          </>}
         </div>
 
         <aside className="min-w-0">
