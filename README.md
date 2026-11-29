@@ -14,7 +14,12 @@ bill, to the paisa.
 
 **At the counter (no account needed)**
 - Take a photo of the bill, pick one from the gallery, or type it (`2 naan 80, 3 chai 15 each`). The photo is read
-  on the phone itself (tesseract.js in a web worker) band by band, so lines print while it reads; it never leaves the phone.
+  on the phone itself (tesseract.js in a web worker) band by band, so lines print while it reads; it stays on the phone.
+- **Mushkil bill? Gemini se padhwao.** When the phone's reading looks shaky (low confidence, a Hindi bill, or lines
+  that miss the printed total), the Counter offers a second reader. One sheet says plainly that the photo will go to
+  Google's Gemini and what the free tier allows Google to do with it; nothing is sent unless you tap **Haan, bhejo**.
+  Gemini's lines print on the KOT the same way, with GST, service charge, VAT, discount and round off as their own
+  jars, and one **Wapas lo** brings the phone's reading back. The photo is never stored.
 - Up to three photos for a long bill, a Hindi mode for Devanagari bills, autocomplete from dishes you have typed before.
 - Lines whose numbers look shaky are flagged with the crop of the photo they came from; a line read twice and
   a total that does not match the printed Grand Total are pointed out.
@@ -62,6 +67,8 @@ with less motion, a day and night tubelight, keyboard-friendly sheets (Escape cl
 - Neon serverless Postgres (`@neondatabase/serverless`): HTTP queries, WebSocket transactions
 - `@simplewebauthn` for passkeys, `zod` for request validation, `qrcode-generator`
 - tesseract.js 5 loaded from jsDelivr only when a photo is picked
+- `@google/genai` (Gemini API free tier, `gemini-3.6-flash` with `gemini-3.5-flash-lite` as fallback), called only
+  from `POST /api/bill/read` so the key never reaches the phone
 - Vercel (Hobby) with one daily cron that deletes expired rooms
 
 ## Run it yourself, free
@@ -75,12 +82,17 @@ Everything fits in free tiers: a Neon free project, Vercel Hobby and a GitHub re
    - `DATABASE_URL`: the Neon connection string
    - `CRON_SECRET`: any long random string (Vercel sends it to `/api/cron/expire`)
    - `IP_SALT`: any long random string (IPs are only ever stored as salted daily hashes)
+   - `GEMINI_API_KEY` (optional): a free key from [Google AI Studio](https://aistudio.google.com/apikey), no card.
+     Without it the Counter simply never offers Gemini. `GEMINI_DAILY_CAP` (optional, default 200) caps reads for
+     the whole app per day; set it from AI Studio's rate-limit view for the project. Each phone gets 10 a day.
 3. **Run.** `pnpm install` then `pnpm dev` (port 3712).
-4. **Deploy.** Import the repo into Vercel (Hobby), add the same three environment variables, deploy.
+4. **Deploy.** Import the repo into Vercel (Hobby), add the same environment variables, deploy.
    `vercel.json` sets the Singapore region and the daily cron. Passkeys use the site's own host name, so they
    work on the Vercel URL and on localhost alike.
 
 ## Privacy
 
-Bill photos never leave the phone. The UPI ID is shown only to people who have joined the room, and is wiped
+Bill photos stay on the phone. The one exception is a photo you choose to send to Gemini, after a sheet that
+says where it goes; on the free tier Google may use it to improve its products. KhayaPiya does not store that photo
+or Gemini's reply anywhere, in the database or the logs. The UPI ID is shown only to people who have joined the room, and is wiped
 when the room closes. Room codes are random, unknown codes are rate-limited, and nothing is indexed.

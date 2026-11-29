@@ -1,6 +1,7 @@
 "use client";
 // The KOT printer's eyes: tesseract.js v5 in its own worker, fed one band of the bill at a time so lines really
-// arrive in order while it reads. Everything here stays on the phone; the photo and its crops are never uploaded.
+// arrive in order while it reads. Everything here stays on the phone: the photo and its crops are never uploaded,
+// unless the person taps "Haan, bhejo" to have Gemini read that one photo (photoForReader below shrinks it first).
 
 export interface OcrLine {
   text: string;
@@ -39,27 +40,43 @@ function loadScript(): Promise<TesseractNS> {
   });
 }
 
-/** Rotate by EXIF, scale the long edge to 1600 px, grey it and stretch contrast between the 2nd and 98th percentile. */
-export async function preparePhoto(file: Blob): Promise<HTMLCanvasElement> {
-  let src: CanvasImageSource & { width: number; height: number };
+/** The photo upright (EXIF rotation applied), ready to draw. */
+async function loadImage(file: Blob): Promise<CanvasImageSource & { width: number; height: number }> {
   try {
-    src = await createImageBitmap(file, { imageOrientation: "from-image" });
+    return await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch {
-    src = await new Promise<HTMLImageElement>((res, rej) => {
-      const img = new Image();
-      img.onload = () => res(img);
-      img.onerror = () => rej(new Error("image"));
-      img.src = URL.createObjectURL(file);
-    });
+    const url = URL.createObjectURL(file);
+    try {
+      return await new Promise<HTMLImageElement>((res, rej) => {
+        const img = new Image();
+        img.onload = () => res(img);
+        img.onerror = () => rej(new Error("image"));
+        img.src = url;
+      });
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    }
   }
-  const scale = Math.min(1, 1600 / Math.max(src.width, src.height));
+}
+
+/** The photo drawn upright on a canvas whose long edge is at most `edge` px. */
+async function drawScaled(file: Blob, edge: number, opts?: CanvasRenderingContext2DSettings) {
+  const src = await loadImage(file);
+  const scale = Math.min(1, edge / Math.max(src.width, src.height));
   const w = Math.max(1, Math.round(src.width * scale));
   const h = Math.max(1, Math.round(src.height * scale));
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
-  const g = c.getContext("2d", { willReadFrequently: true })!;
+  const g = c.getContext("2d", opts)!;
   g.drawImage(src, 0, 0, w, h);
+  if (typeof ImageBitmap !== "undefined" && src instanceof ImageBitmap) src.close();
+  return { c, g, w, h };
+}
+
+/** Rotate by EXIF, scale the long edge to 1600 px, grey it and stretch contrast between the 2nd and 98th percentile. */
+export async function preparePhoto(file: Blob): Promise<HTMLCanvasElement> {
+  const { c, g, w, h } = await drawScaled(file, 1600, { willReadFrequently: true });
   const img = g.getImageData(0, 0, w, h);
   const d = img.data;
   const hist = new Uint32Array(256);
@@ -132,6 +149,20 @@ export function cropLine(c: HTMLCanvasElement, box: OcrLine["box"]): string {
   out.height = Math.round(h * s);
   out.getContext("2d")!.drawImage(c, x, y, w, h, 0, 0, out.width, out.height);
   return out.toDataURL("image/jpeg", 0.72);
+}
+
+/**
+ * The photo as Gemini gets it: in colour (it reads faded thermal print better than the grey OCR canvas), upright,
+ * the long edge at 1280 px, JPEG at quality 0.7. That is usually 150 to 300 KB. Re-encoding on a canvas also drops
+ * the camera's EXIF, so the time and place the photo was taken never go with it. Steps down until it fits `max`.
+ */
+export async function photoForReader(file: Blob, max: number): Promise<Blob> {
+  for (const [edge, q] of [[1280, 0.7], [1280, 0.55], [1024, 0.55]] as const) {
+    const { c } = await drawScaled(file, edge);
+    const out = await new Promise<Blob | null>((res) => c.toBlob(res, "image/jpeg", q));
+    if (out && out.size <= max) return out;
+  }
+  throw new Error("too_big");
 }
 
 const NUMERIC = /\d/;

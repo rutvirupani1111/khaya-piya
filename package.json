@@ -19,6 +19,7 @@
     ]
   },
   "dependencies": {
+    "@google/genai": "3.3.0",
     "@neondatabase/serverless": "1.2.0",
     "@simplewebauthn/browser": "13.1.0",
     "@simplewebauthn/server": "13.1.1",

@@ -4,9 +4,10 @@ import { AnimatePresence, m, motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MAX_BYTES, type BillRead, type ReadCharge } from "@/lib/billread";
 import { computeBill, toPaise, type Charge, type ChargeKind, type Item } from "@/lib/money";
 import type { OcrLine } from "@/lib/ocr";
-import { parseBill, parseQuick } from "@/lib/parse";
+import { classify, parseBill, parseQuick } from "@/lib/parse";
 import { DEMO_TEXT, demoDraft, kvGet, kvSet, loadDraft, newDraft, saveDraft, uid, type Draft, type DraftMember } from "@/lib/draft";
 import { Bell, Coin, Jar, Katori, Money, Odometer, Pattern, Printer, Scale, Stamp, Thali, ink } from "./art";
 import { Tiffin, tiffinInk } from "./khata/art";
@@ -94,31 +95,58 @@ function parsedParts(text: string, stable?: Stable) {
   const src = new Map(itemLines.map((l, k) => [items[k].id, l.src ?? -1]));
   /** lines whose qty x rate did not match the printed amount */
   const shaky = new Set(itemLines.flatMap((l, k) => (l.conf != null && l.conf < 70 ? [items[k].id] : [])));
-  const drinkIds = items.filter((i) => i.kind === "drink").map((i) => i.id);
-  const foodIds = items.filter((i) => i.kind !== "drink").map((i) => i.id);
-  const hasVat = p.lines.some((l) => l.chargeKind === "vat");
-  const charges: Charge[] = p.lines
-    .filter((l) => l.type === "charge")
-    .map((l, k) => {
-      const kind = l.chargeKind as ChargeKind;
-      const gst = ["cgst", "sgst", "igst", "utgst"].includes(kind);
-      return {
-        id: stableId(stable?.charges, k),
-        kind,
-        label: l.name.slice(0, 30),
-        mode: "amount" as const,
-        value: kind === "roundoff" ? l.amount : Math.abs(l.amount),
-        scope: kind === "vat" && drinkIds.length ? drinkIds : gst && hasVat && drinkIds.length && foodIds.length ? foodIds : null,
-        split: "proportional" as const,
-        included: false,
-        removed: false,
-      };
-    });
+  const charges = chargeJars(
+    items,
+    p.lines.filter((l) => l.type === "charge").map((l) => ({ kind: l.chargeKind as ChargeKind, label: l.name, amount: l.amount })),
+    stable,
+  );
   return { p, items, charges, src, shaky };
 }
 
+/**
+ * A bill's printed charges as jars on the shelf, at the printed amounts. VAT is a tax on drinks, so it covers only
+ * the drinks; when a bill has VAT and both kinds of line, GST covers only the food.
+ */
+function chargeJars(items: Item[], printed: { kind: ChargeKind; label: string; amount: number }[], stable?: Stable): Charge[] {
+  const drinkIds = items.filter((i) => i.kind === "drink").map((i) => i.id);
+  const foodIds = items.filter((i) => i.kind !== "drink").map((i) => i.id);
+  const hasVat = printed.some((c) => c.kind === "vat");
+  return printed.map(({ kind, label, amount }, k) => {
+    const gst = ["cgst", "sgst", "igst", "utgst"].includes(kind);
+    return {
+      id: stableId(stable?.charges, k),
+      kind,
+      label: label.slice(0, 30),
+      mode: "amount" as const,
+      value: kind === "roundoff" ? amount : Math.abs(amount),
+      scope: kind === "vat" && drinkIds.length ? drinkIds : gst && hasVat && drinkIds.length && foodIds.length ? foodIds : null,
+      split: "proportional" as const,
+      included: false,
+      removed: false,
+    };
+  });
+}
+
+/** Gemini's five kinds of charge onto the shelf's jars: GST by its printed label, "other" by what it is for. */
+function jarKind(c: ReadCharge): ChargeKind {
+  const l = c.label;
+  if (c.kind === "gst") return /\bsgst\b/i.test(l) ? "sgst" : /\bigst\b/i.test(l) ? "igst" : /\butgst\b/i.test(l) ? "utgst" : "cgst";
+  if (c.kind !== "other") return c.kind;
+  return /\bpack(ing|aging)?\b|container|parcel/i.test(l) ? "packing" : /deliver/i.test(l) ? "delivery" : /\btip\b/i.test(l) ? "tip" : "other";
+}
+
+/** A checked Gemini read in the same parts a Tesseract scan makes, so it prints and merges the same way. */
+function readParts(read: BillRead, stable: Stable) {
+  const items: Item[] = read.lines.map((l, k) => ({ id: stableId(stable.items, k), name: l.name, qty: l.qty, amount: l.amountPaise, kind: classify(l.name) }));
+  /** a printed rate that does not multiply out to the printed amount: worth a look, so it gets the "?" tab */
+  const shaky = new Set(read.lines.flatMap((l, k) => (l.unitPaise != null && l.unitPaise * l.qty !== l.amountPaise ? [items[k].id] : [])));
+  // the shelf takes a discount as a positive amount it takes off, and a round off with its sign: the read is already so
+  const charges = chargeJars(items, read.charges.map((c) => ({ kind: jarKind(c), label: c.label, amount: c.amountPaise })), stable);
+  return { p: { restaurant: read.restaurant, total: read.totalPaise, subtotal: null }, items, charges, shaky };
+}
+
 /** Put a scan's lines on the draft: earlier copies of the same scan are replaced, everything else is kept. */
-function mergeParsed(d: Draft, parts: ReturnType<typeof parsedParts>, stable: Stable): Draft {
+function mergeParsed(d: Draft, parts: { p: { restaurant: string; total: number | null; subtotal: number | null }; items: Item[]; charges: Charge[] }, stable: Stable): Draft {
   const mine = new Set(stable.items);
   const mineC = new Set(stable.charges);
   const kept = new Set(parts.items.map((i) => i.id));
@@ -234,8 +262,11 @@ function KhataBook() {
 }
 
 type InstallPrompt = { prompt: () => Promise<unknown> };
-/** What a scan knows about each line it printed: the photo crop it came from and whether a number looked shaky. Memory only. */
-type LineMeta = { crop: string; low: boolean };
+/**
+ * What a scan knows about each line it printed: the photo crop it came from, whether a number looked shaky, and
+ * which reader printed it (Tesseract on the phone, or Gemini when the person chose it). Memory only.
+ */
+type LineMeta = { crop: string; low: boolean; source: "phone" | "gemini" };
 
 const uniq = (xs: string[]) => {
   const seen = new Set<string>();
@@ -248,13 +279,24 @@ const uniq = (xs: string[]) => {
 };
 
 /* ----------------------------- COUNTER ----------------------------- */
-export function Counter({ demo = false, localId = null }: { demo?: boolean; localId?: string | null }) {
+/**
+ * `reader` is on when the server has a Gemini key: only then can a hard bill be offered to Gemini. The page
+ * passes the yes or no, never the key.
+ */
+export function Counter({ demo = false, localId = null, reader = false }: { demo?: boolean; localId?: string | null; reader?: boolean }) {
   const { t, calm, fast } = usePrefs();
   const router = useRouter();
   const { d, update, replace, checkpoint, undo, redo } = useDraft(localId, demo);
   const dRef = useRef(d);
   dRef.current = d;
-  const [printing, setPrinting] = useState<"idle" | "warm" | "reading">("idle");
+  const [printing, setPrinting] = useState<"idle" | "warm" | "reading" | "asking">("idle");
+  // the last photo read badly on the phone (low confidence, or no lines at all): Gemini may be offered for it
+  const [hardScan, setHardScan] = useState(false);
+  const [askSheet, setAskSheet] = useState(false);
+  // the photo Gemini has already read, so it is not offered for the same photo twice
+  const [geminiRead, setGeminiRead] = useState<Blob | null>(null);
+  const askCtl = useRef<{ ctl: AbortController; stopped: boolean } | null>(null);
+  const printTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const [progress, setProgress] = useState(0);
   const [band, setBand] = useState<{ done: number; of: number } | null>(null);
   const [thumb, setThumb] = useState<string | null>(null);
@@ -307,6 +349,15 @@ export function Counter({ demo = false, localId = null }: { demo?: boolean; loca
     return () => window.removeEventListener("kp-install", check);
   }, []);
 
+  // leaving the Counter drops a Gemini read still on its way and the lines still waiting to print
+  useEffect(
+    () => () => {
+      askCtl.current?.ctl.abort();
+      printTimers.current.forEach(clearTimeout);
+    },
+    [],
+  );
+
   // demo: print the cached sample bill line by line, no OCR download
   useEffect(() => {
     if (!d || !demo || startedDemo.current || d.items.length) return;
@@ -330,8 +381,10 @@ export function Counter({ demo = false, localId = null }: { demo?: boolean; loca
     const stable: Stable = rescan ? lastScan.current!.stable : { items: [], charges: [] };
     lastScan.current = { file, stable };
     checkpoint(dRef.current);
+    stopPrintTimers();
     setErr("");
     setHindiHint(false);
+    setHardScan(false);
     setPrinting("warm");
     setProgress(0);
     setBand(null);
@@ -359,25 +412,95 @@ export function Counter({ demo = false, localId = null }: { demo?: boolean; loca
       const parts = parsedParts(photo.lines.map((l) => l.text).join("\n"), stable);
       for (const it of parts.items) {
         const l = photo.lines[parts.src.get(it.id) ?? -1];
-        if (l) meta.current.set(it.id, { crop: cropLine(photo.canvas, l.box), low: l.numConf < 70 || parts.shaky.has(it.id) });
+        if (l) meta.current.set(it.id, { crop: cropLine(photo.canvas, l.box), low: l.numConf < 70 || parts.shaky.has(it.id), source: "phone" });
       }
       replace((x) => mergeParsed(x, parts, stable));
       if (!rescan) setPhotos((n) => n + 1);
       learn(parts.items.map((i) => i.name));
       if (lang === "eng" && photo.nonAscii > 0.15 && photo.meanConf < 70) setHindiHint(true);
+      setHardScan(photo.meanConf < 70 || !parts.items.length);
       if (!parts.items.length) {
         setErr(t("counter.fail"));
-        quickRef.current?.focus();
+        if (!reader) quickRef.current?.focus();
       }
     } catch {
       setErr(t("counter.fail"));
-      quickRef.current?.focus();
+      setHardScan(true);
+      if (!reader) quickRef.current?.focus();
     } finally {
       setPrinting("idle");
       setBand(null);
       setThumb(null);
       URL.revokeObjectURL(url);
     }
+  };
+
+  const stopPrintTimers = () => {
+    printTimers.current.forEach(clearTimeout);
+    printTimers.current = [];
+  };
+
+  /**
+   * "Haan, bhejo": the last photo, shrunk on the phone, goes to /api/bill/read once. Gemini's lines replace the lines
+   * that photo printed, as one undo step, so a single Wapas lo brings the phone's reading back.
+   */
+  const askGemini = async () => {
+    const last = lastScan.current;
+    setAskSheet(false);
+    if (!last || !dRef.current || printing !== "idle") return;
+    const ask = { ctl: new AbortController(), stopped: false };
+    askCtl.current = ask;
+    // a phone that waits this long is better off typing: the request is dropped and the Counter says so
+    const timer = setTimeout(() => ask.ctl.abort(), 40_000);
+    stopPrintTimers();
+    setErr("");
+    setPrinting("asking");
+    try {
+      const { photoForReader } = await import("@/lib/ocr");
+      const body = await photoForReader(last.file, MAX_BYTES);
+      const r = await fetch("/api/bill/read", { method: "POST", headers: { "Content-Type": "image/jpeg" }, body, signal: ask.ctl.signal, cache: "no-store" });
+      const j = (await r.json().catch(() => null)) as (BillRead & { error?: string }) | null;
+      if (!r.ok || !j || !Array.isArray(j.lines) || !Array.isArray(j.charges) || !j.lines.length) {
+        // over the day's limit, or not readable: the lines stay as they are and the person types the fix
+        setErr(j?.error || t("gemini.fail"));
+        quickRef.current?.focus();
+        return;
+      }
+      const fresh: Stable = { items: [], charges: [] };
+      const parts = readParts(j, fresh);
+      const before = dRef.current;
+      if (!before) return;
+      checkpoint(before);
+      const old = new Set(last.stable.items);
+      const kept = before.items.filter((i) => !old.has(i.id)).length;
+      for (const it of parts.items) meta.current.set(it.id, { crop: "", low: parts.shaky.has(it.id), source: "gemini" });
+      lastScan.current = { file: last.file, stable: fresh };
+      setGeminiRead(last.file);
+      setHindiHint(false);
+      setHardScan(false);
+      // the KOT prints Gemini's lines one by one, after the lines of the other photos
+      setVisible(kept);
+      replace((x) => mergeParsed(x, parts, last.stable));
+      learn(parts.items.map((i) => i.name));
+      const n = parts.items.length;
+      for (let i = 1; i <= n; i++) printTimers.current.push(setTimeout(() => setVisible(i === n ? 9999 : kept + i), calm ? 0 : fast ? 60 + i * 60 : 180 + i * 130));
+    } catch {
+      if (!ask.stopped) {
+        setErr(navigator.onLine === false ? t("gemini.offline") : t("gemini.fail"));
+        quickRef.current?.focus();
+      }
+    } finally {
+      clearTimeout(timer);
+      if (askCtl.current === ask) askCtl.current = null;
+      setPrinting("idle");
+    }
+  };
+  /** "Rok do": the person stops waiting. Nothing changes on the KOT. */
+  const stopGemini = () => {
+    const a = askCtl.current;
+    if (!a) return;
+    a.stopped = true;
+    a.ctl.abort();
   };
 
   // arrivals: "Naya bill" from a tiffin (?tiffin=id) and a photo shared into the app (?shared=1)
@@ -470,6 +593,11 @@ export function Counter({ demo = false, localId = null }: { demo?: boolean; loca
     router.push(`/bill/${d.id}`);
   };
   const busy = printing !== "idle";
+  // a hard bill: the phone read it with low confidence or found nothing, it looks like a Hindi bill, or the lines
+  // miss the printed total. Only then, and only once per photo, is Gemini offered; nothing is sent until "Haan, bhejo".
+  const scanned = lastScan.current;
+  const askable = reader && !busy && !!scanned && scanned.file !== geminiRead && (hardScan || hindiHint || (d.printedTotal != null && gap !== 0 && lines.length > 0));
+  const byGemini = d.items.some((i) => meta.current.get(i.id)?.source === "gemini");
   const pickPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     e.target.value = "";
@@ -537,12 +665,22 @@ export function Counter({ demo = false, localId = null }: { demo?: boolean; loca
           {busy && (
             <div className="absolute inset-x-12 top-[22%]" role="status" aria-live="polite">
               <p className="mono text-center text-xs text-[#1B1A17]">
-                {printing === "warm" ? t("counter.warm") : t("counter.reading")}
+                {printing === "asking" ? t("gemini.reading") : printing === "warm" ? t("counter.warm") : t("counter.reading")}
                 {band && band.of > 1 ? ` · ${band.done}/${band.of}` : ""}
               </p>
               <div className="mt-1 h-1.5 overflow-hidden rounded bg-[#1B1A1733]">
-                <m.div className="h-full origin-left bg-[var(--chutney)]" animate={{ scaleX: printing === "warm" ? Math.max(0.04, progress) : band ? band.done / band.of : 0.05 }} transition={{ duration: 0.2 }} />
+                {printing === "asking" ? (
+                  // Gemini gives no progress to show, so this only says "still waiting", it never pretends to fill
+                  <m.div className="h-full w-1/3 bg-[var(--chutney)]" initial={{ x: calm ? "100%" : "-100%" }} animate={calm ? { x: "100%" } : { x: ["-100%", "300%"] }} transition={calm ? { duration: 0 } : { duration: 1.4, repeat: Infinity, ease: "easeInOut" }} />
+                ) : (
+                  <m.div className="h-full origin-left bg-[var(--chutney)]" animate={{ scaleX: printing === "warm" ? Math.max(0.04, progress) : band ? band.done / band.of : 0.05 }} transition={{ duration: 0.2 }} />
+                )}
               </div>
+              {printing === "asking" && (
+                <button type="button" onClick={stopGemini} className="tap press mono mx-auto block px-3 text-xs font-semibold text-[#1B1A17] underline underline-offset-2">
+                  {t("gemini.stop")}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -556,6 +694,14 @@ export function Counter({ demo = false, localId = null }: { demo?: boolean; loca
             placeholder={t("counter.restaurant")}
             className="mono tap w-full border-b border-dashed border-[#1B1A1755] bg-transparent text-center text-sm uppercase outline-none"
           />
+          {byGemini && (
+            <p className="mt-1.5 flex justify-center">
+              <span className="mono inline-flex -rotate-2 items-center gap-1 rounded-sm border-2 border-[#176b6b] px-2 text-[11px] font-semibold uppercase tracking-wider text-[#176b6b]">
+                <SendChit size={14} />
+                {t("gemini.tag")}
+              </span>
+            </p>
+          )}
           {!lines.length && !busy && (
             <div className="py-3" aria-hidden="true">
               {[0, 1, 2].map((i) => <div key={i} className="my-3 border-b-2 border-dotted border-[#1B1A1726]" />)}
@@ -627,6 +773,12 @@ export function Counter({ demo = false, localId = null }: { demo?: boolean; loca
           {hindiHint && !busy && lastScan.current && (
             <button type="button" onClick={() => scan(lastScan.current!.file, "eng+hin")} className="tap press hand mt-2 w-full rounded border-2 border-dashed border-[#1B1A17] text-lg font-bold">
               {t("counter.hindiAsk")}
+            </button>
+          )}
+          {askable && (
+            <button type="button" onClick={() => setAskSheet(true)} className="tap press hand mt-2 flex w-full items-center justify-center gap-2 rounded border-2 border-dashed border-[#176b6b] px-2 text-lg font-bold leading-tight text-[#176b6b]">
+              <SendChit size={22} />
+              {t("counter.askGemini")}
             </button>
           )}
         </div>
@@ -718,7 +870,47 @@ export function Counter({ demo = false, localId = null }: { demo?: boolean; loca
           />
         )}
       </AnimatePresence>
+      <AnimatePresence>{askSheet && <GeminiSheet key="gemini" onYes={askGemini} onNo={() => setAskSheet(false)} />}</AnimatePresence>
     </main>
+  );
+}
+
+/**
+ * The one question before a photo leaves the phone. It says plainly where the photo goes and what Google may do
+ * with it on the free tier; "Nahi" is where the keyboard lands, and closing the sheet any other way is a no.
+ */
+function GeminiSheet({ onYes, onNo }: { onYes: () => void; onNo: () => void }) {
+  const { t } = usePrefs();
+  const ref = useSheet<HTMLDivElement>(onNo);
+  return (
+    <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onNo}>
+      <m.div ref={ref} role="dialog" aria-modal="true" aria-labelledby="gemini-title" aria-describedby="gemini-body" tabIndex={-1} className="teak mx-auto w-full max-w-xl rounded-t-2xl p-4 outline-none" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={snap} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+        <div className="kot torn-bottom relative rounded-t px-4 pb-6 pt-4 text-[#1B1A17] shadow-md">
+          <div className="flex items-center gap-3">
+            <SendChit size={40} />
+            <h2 id="gemini-title" className="display text-3xl">{t("gemini.title")}</h2>
+          </div>
+          <p id="gemini-body" className="mt-3 text-base leading-snug">{t("gemini.body")}</p>
+          <p className="hand mt-2 text-base leading-snug opacity-80">{t("gemini.kept")}</p>
+        </div>
+        <div className="mt-4 grid gap-2 sm:grid-cols-2">
+          <button type="button" onClick={onYes} className="tap press rounded-md bg-[#1d6b3e] px-4 text-lg font-semibold text-[#F6EED9]">{t("gemini.yes")}</button>
+          <button type="button" data-autofocus onClick={onNo} className="tap press kot rounded-md px-4 text-lg font-semibold text-[#1B1A17]">{t("gemini.no")}</button>
+        </div>
+      </m.div>
+    </m.div>
+  );
+}
+
+/** A bill chit stepping out of the counter with a small arrow: a photo that goes to Gemini. */
+function SendChit({ size = 22 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" className="shrink-0">
+      <path d="M5 6h14v22l-2.3-1.6L14.3 28 12 26.4 9.7 28 7.3 26.4 5 28z" fill="#fffaf0" stroke="#1B1A17" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M8 11h8M8 15h8M8 19h5" stroke="#1B1A1766" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M17 13c4-1 7-3.5 9-7.5" fill="none" stroke="#176b6b" strokeWidth="2" strokeLinecap="round" strokeDasharray="0.1 3.2" />
+      <path d="M22.5 4.5 27 4l-.6 4.5" fill="none" stroke="#176b6b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
