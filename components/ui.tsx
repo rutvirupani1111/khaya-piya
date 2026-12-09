@@ -115,7 +115,8 @@ export function StepHeader({ step, back, backLabel }: { step: Step; back?: strin
 export function BottomBar({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
     <div className={`fixed inset-x-0 bottom-0 z-30 border-t border-[var(--line)] bg-[var(--bg)] px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 lg:static lg:mt-6 lg:border-0 lg:bg-transparent lg:p-0 ${className}`}>
-      <div className="mx-auto flex max-w-xl items-stretch gap-2 lg:max-w-none">{children}</div>
+      {/* the same width as the page column above it (max-w-xl less its px-4) */}
+      <div className="mx-auto flex max-w-[34rem] items-stretch gap-2 lg:max-w-none">{children}</div>
     </div>
   );
 }
@@ -201,7 +202,7 @@ export function DemoGuide({ at, onReset, done = false, children }: { at: 1 | 2 |
     return (
       <section aria-label={t("demo.label")} className="notice notice-warn mt-3">
         <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-          <p className="min-w-0 flex-[1_1_100%] min-[400px]:flex-1"><b>{t("demo.label")}:</b> {done ? t("demo.doneNext") : t(DEMO_STEPS[at - 1])}</p>
+          <p className="min-w-0 flex-[1_1_100%] min-[400px]:flex-1"><b>{t("demo.tryThis")}</b> {done ? t("demo.doneNext") : t(DEMO_STEPS[at - 1])}</p>
           {reset}
         </div>
         {children}

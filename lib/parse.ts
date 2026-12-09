@@ -141,8 +141,10 @@ export function parseBill(text: string): { lines: ParsedLine[]; subtotal: number
       else if (!IGNORE.test(l) && /[a-z]/i.test(l) && i + 1 < raw.length && /^\d+\s/.test(raw[i + 1])) pendingName = l;
       continue;
     }
-    const amount = paise(m[1], m[2]);
+    let amount = paise(m[1], m[2]);
     let head = l.slice(0, m.index).trim().replace(/[.:=\-–]+$/, "").trim();
+    // "Total Qty 9" is a count, and "Item Qty Rate Amount" the column heads: neither is money
+    if (COUNT_TOTAL.test(head) || HEADER.test(l)) continue;
     if (isGrand(head)) {
       total = amount;
       lines.push({ type: "total", name: head, qty: 1, rate: null, amount, src: i, raw: l });
@@ -175,7 +177,24 @@ export function parseBill(text: string): { lines: ParsedLine[]; subtotal: number
       });
       continue;
     }
+    // "Food Total", "Amount", "Net": a sum, never a dish. Before the taxes it is the sub total, after them the total.
+    if (/\btotal\b/i.test(head) || TOTALISH.test(head)) {
+      if (!seenCharge) {
+        if (subtotal == null) subtotal = amount;
+        lines.push({ type: "subtotal", name: head, qty: 1, rate: null, amount, raw: l });
+      } else {
+        if (total == null) total = amount;
+        lines.push({ type: "total", name: head, qty: 1, rate: null, amount, src: i, raw: l });
+      }
+      continue;
+    }
     if (IGNORE.test(head) || !/[a-zऀ-ॿ]/i.test(head)) continue;
+    // "Butter Naan x4 @ 60 240", "Coke 2 @ 45": the count and the rate, and the line total when it is printed
+    const qr = l.match(NAME_QTY_RATE);
+    if (qr) {
+      head = qr[1].trim();
+      if (!qr[4]) amount = Math.round(Number(qr[3]) * 100) * Number(qr[2]);
+    }
     if (pendingName) {
       head = `${pendingName} ${head}`;
       pendingName = "";
@@ -183,8 +202,11 @@ export function parseBill(text: string): { lines: ParsedLine[]; subtotal: number
     let name = head;
     let qty = 1;
     let rate: number | null = null;
-    let mm = head.match(/^(.*?)\s+(\d{1,2})\s*[xX×*]\s*(\d+(?:\.\d{1,2})?)\s*=?$/);
-    if (mm) {
+    let mm: RegExpMatchArray | null = null;
+    if (qr) {
+      qty = Number(qr[2]);
+      rate = Math.round(Number(qr[3]) * 100);
+    } else if ((mm = head.match(/^(.*?)\s+(\d{1,2})\s*[xX×*]\s*(\d+(?:\.\d{1,2})?)\s*=?$/))) {
       name = mm[1];
       qty = Number(mm[2]);
       rate = Math.round(Number(mm[3]) * 100);

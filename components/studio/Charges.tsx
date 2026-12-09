@@ -35,6 +35,10 @@ export function Charges({ localId }: { localId: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [tried, setTried] = useState(false);
+  // the bill page comes next: fetch its host screens now, so "Open the bill" does not wait on a download
+  useEffect(() => {
+    import("../RoomHost").catch(() => {});
+  }, []);
   useEffect(() => {
     kvGet<{ vpa: string; payee: string }>("host").then((h) => { if (h) { setVpa((v) => v || h.vpa); setPayee((p) => p || h.payee); } }).catch(() => {});
   }, []);

@@ -75,12 +75,13 @@ const M = {
   /* demo */
   "demo.label": ["Sample bill", "Sample bill", "सैंपल बिल"],
   "demo.banner": ["Ye 4 dosto ka sample bill hai. Koi asli paisa nahi jayega. Ye karke dekho:", "This is a sample bill for 4 friends. No real money moves. Try this:", "यह 4 दोस्तों का सैंपल बिल है। कोई असली पैसा नहीं जाएगा। यह करके देखें:"],
+  "demo.tryThis": ["Ye karke dekho:", "Try this:", "यह करके देखें:"],
   "demo.reset": ["Phir se shuru karo", "Reset sample", "फिर से शुरू करें"],
   "demo.try1": ["Bill dekho, phir neeche Aage dabao.", "Look over the bill, then tap Next.", "बिल देखें, फिर नीचे आगे दबाएँ।"],
   "demo.try2": ["Har dish ke neeche, jinhone khaya unke naam pe tap karo.", "Under each dish, tap who had it.", "हर डिश के नीचे, जिन्होंने खाया उनके नाम पर टैप करें।"],
   "demo.try3": ["Dekho har kisi ko kitna dena hai, phir dosto ko bhejo.", "See what each person pays, then send it to friends.", "देखें हर किसी को कितना देना है, फिर दोस्तों को भेजें।"],
   "demo.try4": ["Dekho dost ke phone pe kya dikhta hai, aur unki tarah pay karke dekho.", "See what a friend sees on their phone, and try paying as them.", "देखें दोस्त के फ़ोन पर क्या दिखता है, और उनकी तरह पे करके देखें।"],
-  "demo.doneNext": ["Sab dishes ho gayi. Ab neeche Aage dabao.", "All dishes have names. Now tap Next below.", "सब डिश हो गईं। अब नीचे आगे दबाएँ।"],
+  "demo.doneNext": ["Har dish kisi ki ho gayi. Ab neeche Aage dabao.", "Every dish has someone. Now tap Next below.", "हर डिश किसी की हो गई। अब नीचे आगे दबाएँ।"],
   "demo.step4Btn": ["Dekho {name} ko kya dikhta hai", "See what {name} sees", "देखें {name} को क्या दिखता है"],
   "demo.friendNote": ["{name} ke phone pe yahi dikhta hai. Yahan jo tap karoge, kahin save nahi hoga.", "This is what {name} sees on their phone. Nothing you tap here is saved.", "{name} के फ़ोन पर यही दिखता है। यहाँ जो टैप करेंगे, कहीं सेव नहीं होगा।"],
   "demo.backHost": ["{name} ke view pe wapas", "Back to {name}'s view", "{name} के व्यू पर वापस"],
@@ -301,7 +302,6 @@ const M = {
   /* sending to friends */
   "send.title": ["Dosto ko bhejo", "Send to friends", "दोस्तों को भेजें"],
   "send.sub": ["Aapko ek link milega. Dost use khol ke apna hissa UPI se aapko bhejenge.", "You get one link. Friends open it and pay you their share by UPI.", "आपको एक लिंक मिलेगा। दोस्त उसे खोलकर अपना हिस्सा UPI से आपको भेजेंगे।"],
-  "send.subDemo": ["Sample hai: koi UPI ID nahi, koi paisa nahi jayega.", "This is a sample: no UPI ID, and no money moves.", "यह सैंपल है: कोई UPI ID नहीं, कोई पैसा नहीं जाएगा।"],
   "room.payee": ["Aapka naam", "Your name", "आपका नाम"],
   "room.payeeHint": ["Dost yahi naam dekhenge.", "Friends will see this name.", "दोस्त यही नाम देखेंगे।"],
   "room.payeeBad": ["Naam mein sirf akshar, space, . ' aur - chalenge. Number ya @ hata do.", "Use only letters, spaces and . ' - in a name. Take out numbers and signs like @.", "नाम में सिर्फ़ अक्षर, स्पेस, . ' और - चलेंगे। नंबर या @ हटा दें।"],
@@ -322,7 +322,7 @@ const M = {
 
   /* bill not on this phone */
   "missing.title": ["Ye bill sirf usi phone pe hai jisne shuru kiya", "This bill is saved only on the phone that started it", "यह बिल सिर्फ़ उसी फ़ोन पर है जिसने शुरू किया"],
-  "missing.body": ["Bill ki dishes aur naam usi phone pe rehte hain jab tak bill dosto ko bheja na jaye. Bheje gaye bill ka link sabke phone pe chalta hai.", "A bill's dishes and names stay on the phone it was started on until it is sent to friends. The link sent to friends works on any phone.", "बिल की डिश और नाम उस फ़ोन से बाहर नहीं जाते जब तक रूम न खुले। रूम का लिंक दोस्तों के लिए चलता है।"],
+  "missing.body": ["Bill ki dishes aur naam usi phone pe rehte hain jab tak bill dosto ko bheja na jaye. Bheje gaye bill ka link sabke phone pe chalta hai.", "A bill's dishes and names stay on the phone it was started on until it is sent to friends. The link sent to friends works on any phone.", "बिल की डिश और नाम उसी फ़ोन पर रहते हैं जब तक बिल दोस्तों को न भेजा जाए। भेजे गए बिल का लिंक हर फ़ोन पर चलता है।"],
   "missing.new": ["Naya bill shuru karo", "Start a new bill", "नया बिल शुरू करें"],
   "missing.demo": ["Sample bill try karo", "Try the sample bill", "सैंपल बिल आज़माएँ"],
 
@@ -499,7 +499,7 @@ const M = {
   "err.hostOnly": ["Ye sirf bill bharne wale ka phone kar sakta hai.", "Only the phone of the person who paid can do this.", "यह सिर्फ़ बिल भरने वाले का फ़ोन कर सकता है।"],
   "err.slow": ["Thoda ruko, bahut jaldi jaldi ho raha hai. Thodi der baad phir try karo.", "Too many tries in a short time. Please wait a little and try again.", "बहुत जल्दी-जल्दी हो रहा है। थोड़ी देर बाद फिर कोशिश करें।"],
   "err.groupNotFound": ["Ye group nahi mila.", "We couldn't find this group.", "यह ग्रुप नहीं मिला।"],
-  "err.inviteOld": ["Ye invite link purana ho gaya. Naya maango.", "This invite link has expired. Ask for a new one.", "यह इनविटेशन लिंक पुराना हो गया। नया माँगें।"],
+  "err.inviteOld": ["Ye invite link kaam nahi karta. Jisne bheja, unse naya maango.", "This invite link doesn't work. Ask the person who sent it for a new one.", "यह इनवाइट लिंक काम नहीं करता। जिसने भेजा, उनसे नया माँगें।"],
   "err.entryNotFound": ["Ye entry nahi mili.", "We couldn't find this entry.", "यह एंट्री नहीं मिली।"],
   "err.signInFirst": ["Pehle sign in karo.", "Please sign in first.", "पहले साइन इन करें।"],
   "err.details": ["Details theek nahi hain.", "Some details are not right.", "कुछ जानकारी सही नहीं है।"],
@@ -700,7 +700,7 @@ const M = {
   "roomMissing.title": ["Ye bill nahi mila", "We couldn't find this bill", "यह बिल नहीं मिला"],
   "roomMissing.body": ["Bhejne wale se link check karo. Bill 30 din baad (sample 24 ghante baad) apne aap band ho jata hai.", "Check the link with the person who sent it. Bills close on their own after 30 days (samples after 24 hours).", "भेजने वाले से लिंक जाँचें। बिल 30 दिन बाद (सैंपल 24 घंटे बाद) अपने आप बंद हो जाता है।"],
   "offline.title": ["Network nahi hai", "You're offline", "नेटवर्क नहीं है"],
-  "offline.body": ["Is phone pe jo bill hai wo safe hai, aur bina network ke chalta hai. Bheje gaye bill ke badlaav network aate hi chale jayenge.", "Bills on this phone are safe and work without network. Changes to a shared bill are sent when you're back online.", "इस फ़ोन पर जो बिल है वह सुरक्षित है, और बिना नेटवर्क के चलता है। रूम के बदलाव नेटवर्क आते ही चले जाएँगे।"],
+  "offline.body": ["Is phone pe jo bill hai wo safe hai, aur bina network ke chalta hai. Bheje gaye bill ke badlaav network aate hi chale jayenge.", "Bills on this phone are safe and work without network. Changes to a shared bill are sent when you're back online.", "इस फ़ोन पर जो बिल है वह सुरक्षित है, और बिना नेटवर्क के चलता है। बिल के बदलाव नेटवर्क आते ही चले जाएँगे।"],
   "offline.cta": ["Bill pe jao", "Go to my bill", "बिल पर जाएँ"],
   "galla.title": ["Is phone se paise sambhalein?", "Take over on this phone?", "इस फ़ोन से पैसे सँभालें?"],
   "galla.body": ["Haan dabate hi 'mil gaye' aur 'nahi mile' yahan se hoga. UPI ID aur sabke hisse wahi rahenge.", "Once you tap Yes, marking who paid happens on this phone. The UPI ID and everyone's shares stay the same.", "हाँ दबाते ही 'मिल गए' और 'नहीं मिले' यहाँ से होगा। UPI ID और सबके हिस्से वही रहेंगे।"],
