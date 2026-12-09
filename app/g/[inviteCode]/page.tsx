@@ -1,4 +1,3 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { JoinInvite } from "@/components/khata/JoinInvite";
@@ -8,10 +7,10 @@ import { inviteInfo, roleIn } from "@/lib/db/tenant";
 import { currentUser } from "@/lib/server/auth";
 import { ipHash, limited } from "@/lib/server/security";
 import { headers } from "next/headers";
-import { serverLang } from "@/lib/server/lang";
+import { serverLang, titled } from "@/lib/server/lang";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Group invite · KhayaPiya", robots: { index: false, follow: false }, referrer: "no-referrer" };
+export const generateMetadata = titled("title.invite", { robots: { index: false, follow: false }, referrer: "no-referrer" });
 
 export default async function Page({ params }: { params: Promise<{ inviteCode: string }> }) {
   const code = (await params).inviteCode.toUpperCase();

@@ -12,7 +12,7 @@ import { actorTag, applyOp, billOf, isSettled, owedOf, paidOf, type Actor, type 
 import { upiName } from "@/lib/upi";
 import { Money } from "./art";
 import { usePrefs } from "./Prefs";
-import { AppHeader, Confirm, DemoGuide, NameLimit, PersonBadge, Sheet, StepHeader, Tick, badgesFor, useSnack } from "./ui";
+import { AppHeader, Confirm, DemoGuide, NameLimit, PersonBadge, Sheet, StepHeader, Tick, badgesFor, fitName, useSnack } from "./ui";
 
 type Snap = Snapshot & { me: Actor };
 const money = (p: number) => `${p < 0 ? "−" : ""}₹${rupees(Math.abs(p))}`;
@@ -436,7 +436,7 @@ function Joined({ room, payee }: { room: RoomApi; payee: string }) {
                     </span>
                     <span className="shrink-0 text-right">
                       <Money p={it.amount} className="num block" />
-                      {mine && line && line.share !== it.amount && <span className="num block text-sm font-semibold">{t("guest.yours", { amount: money(line.share) })}</span>}
+                      {mine && line && <span className="num block text-sm font-semibold">{t("guest.yours", { amount: money(line.share) })}</span>}
                     </span>
                   </button>
                 </div>
@@ -578,8 +578,15 @@ function HostRoom({ room }: { room: RoomApi }) {
   const nameOf = (mm: { id: string; name: string }) => seatName(v, mm);
   const link = typeof window !== "undefined" ? `${window.location.origin}/r/${v.code}` : `/r/${v.code}`;
   const friends = v.members.filter((mm) => mm.id !== v.hostMemberId);
-  const collected = friends.reduce((a, mm) => a + paidOf(v.payments[mm.id]), 0);
-  const toCollect = friends.reduce((a, mm) => a + Math.max(0, v.bill.perMember[mm.id]?.total ?? 0), 0);
+  const shareOf = (id: string) => Math.max(0, v.bill.perMember[id]?.total ?? 0);
+  const collected = friends.reduce((a, mm) => a + Math.min(paidOf(v.payments[mm.id]), shareOf(mm.id)), 0);
+  const toGiveBack = friends.reduce((a, mm) => a + Math.max(0, paidOf(v.payments[mm.id]) - shareOf(mm.id)), 0);
+  const toCollect = friends.reduce((a, mm) => a + shareOf(mm.id), 0);
+  // who has not paid yet, so closing the bill says it out loud instead of losing it
+  const unpaid = friends.map((mm) => ({ mm, owed: owedOf(v, v.bill, mm.id) })).filter((x) => x.owed > 0);
+  const closeBody = unpaid.length
+    ? `${t(unpaid.length === 1 ? "host.closeUnpaidOne" : "host.closeUnpaid", { list: unpaid.map((x) => `${seatName(v, x.mm)} ${money(x.owed)}`).join(", ") })} ${t("host.closeBody")}`
+    : t("host.closeBody");
   const editable = v.status === "open" || v.status === "locked";
   const problems = problemsOf(v, v.bill);
   const shareText = t(v.isDemo ? "host.shareTextDemo" : "host.shareText", { place: v.restaurant || t("guest.theRestaurant"), name: v.payeeName });
@@ -595,7 +602,6 @@ function HostRoom({ room }: { room: RoomApi }) {
     snack.show(t(type === "mark_cash" ? "host.markedCash" : "host.markedPaid", { name }), () => room.send({ type: "undo_confirm", memberId }));
   };
   const fixCharge = (c: Charge, scope: string[] | null) => room.send({ type: "set_charge", charge: { ...c, scope } });
-  const hostTotal = v.bill.perMember[v.hostMemberId]?.total ?? 0;
   const statusWord = { open: "", locked: t("host.isLocked"), final: t("host.isFinal"), closed: t("host.isClosed") }[v.status];
 
   return (
@@ -610,6 +616,7 @@ function HostRoom({ room }: { room: RoomApi }) {
           <h1 className="display wrap-any mt-4 text-3xl">{v.restaurant || t("host.yourBill")}</h1>
           {v.status !== "closed" && <>
           <p className="mt-1 flex flex-wrap justify-between gap-x-4 text-lg"><span className="font-bold">{t("host.toCollect", { of: money(toCollect) })}</span><span className="text-[var(--muted)]">{t("host.gotSoFar", { got: money(collected) })}</span></p>
+          {toGiveBack > 0 && <p className="mt-0.5 font-semibold text-[var(--warn-text)]">{t("host.toGiveBack", { amount: money(toGiveBack) })}</p>}
           <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[var(--line)]" role="progressbar" aria-valuemin={0} aria-valuemax={toCollect} aria-valuenow={collected} aria-label={t("host.progress")}>
             <div className="h-full rounded-full bg-[var(--green)]" style={{ width: `${toCollect ? Math.min(100, (collected / toCollect) * 100) : 0}%` }} />
           </div>
@@ -683,7 +690,7 @@ function HostRoom({ room }: { room: RoomApi }) {
                 const status = isHost
                   ? t("host.yourShare")
                   : p.state === "sent"
-                    ? t("host.sentCheck", { amount: money(p.sentAmount ?? owed) })
+                    ? v.isDemo ? t("host.sentDemo", { name: nameOf(mm) }) : t("host.sentCheck", { amount: money(p.sentAmount ?? owed) })
                     : owed > 0 && paid > 0
                       ? t("host.owesMore", { paid: money(paid), amount: money(owed) })
                       : owed < 0 && paid > 0
@@ -728,13 +735,12 @@ function HostRoom({ room }: { room: RoomApi }) {
             {editable && v.members.length < 20 && (
               <form onSubmit={(e) => { e.preventDefault(); const n = newSeat.trim().slice(0, 24); if (!n) return; room.send({ type: "add_seat", id: crypto.randomUUID(), name: n }); setNewSeat(""); }} className="flex gap-2 border-t border-[var(--line)] p-3">
                 <label htmlFor="kp-seat" className="sr-only">{t("table.friendName")}</label>
-                <input id="kp-seat" value={newSeat} maxLength={24} onChange={(e) => setNewSeat(e.target.value)} placeholder={t("table.friendName")} className="field min-w-0 flex-1" />
+                <input id="kp-seat" value={newSeat} onChange={(e) => setNewSeat(fitName(e.target.value, newSeat))} placeholder={t("table.friendName")} className="field min-w-0 flex-1" />
                 <button type="submit" disabled={!newSeat.trim()} className="btn btn-secondary shrink-0">{t("table.addFriend")}</button>
               </form>
             )}
             {editable && <div className="px-3"><NameLimit value={newSeat} /></div>}
           </section>
-          <p className="mt-2 text-[15px] text-[var(--muted)]">{t("host.yourPart", { amount: money(hostTotal) })}</p>
           </>}
         </div>
 
@@ -808,7 +814,7 @@ function HostRoom({ room }: { room: RoomApi }) {
               )}
               {v.status === "final" && <button type="button" className="btn btn-secondary justify-start" onClick={() => room.send({ type: "reopen" })}>{t("host.reopen")}</button>}
               {v.status !== "closed" && <Handover code={v.code} />}
-              {v.status !== "closed" && <button type="button" className="btn btn-danger justify-start" onClick={() => setSure({ title: t("host.closeQ"), body: t("host.closeBody"), yes: t("host.closeYes"), run: () => room.send({ type: "close" }) })}>{t("host.close")}</button>}
+              {v.status !== "closed" && <button type="button" className="btn btn-danger justify-start" onClick={() => setSure({ title: t("host.closeQ"), body: closeBody, yes: t("host.closeYes"), run: () => room.send({ type: "close" }) })}>{t("host.close")}</button>}
             </div>
           </details>
         </aside>
@@ -834,12 +840,18 @@ function HostItemSheet({ room, itemId, onClose }: { room: RoomApi; itemId: strin
   const [sure, setSure] = useState(false);
   const claimed = new Set(v.claims.filter((c) => c.itemId === itemId).map((c) => c.memberId));
   const badges = badgesFor(v.members);
+  // friends who already paid and whose share no longer matches what they sent: say it while the host is here
+  const affected = it
+    ? v.members.filter((mm) => mm.id !== v.hostMemberId && paidOf(v.payments[mm.id]) > 0 && owedOf(v, v.bill, mm.id) !== 0)
+    : [];
   const save = () => {
     const amount = toPaise(amt);
     if (!name.trim()) return setErr(t("line.needName"));
     if (amount == null) return setErr(t("line.badAmount"));
-    if (it) room.send({ type: "edit_item", id: it.id, name: name.trim(), qty, amount, kind: it.kind });
-    else room.send({ type: "add_item", id: crypto.randomUUID(), name: name.trim(), qty, amount, kind: "food" });
+    // only send a change when something changed: opening a line to move who had it is not an edit
+    if (it) {
+      if (name.trim() !== it.name || qty !== it.qty || amount !== it.amount) room.send({ type: "edit_item", id: it.id, name: name.trim(), qty, amount, kind: it.kind });
+    } else room.send({ type: "add_item", id: crypto.randomUUID(), name: name.trim(), qty, amount, kind: "food" });
     onClose();
   };
   return (
@@ -879,6 +891,17 @@ function HostItemSheet({ room, itemId, onClose }: { room: RoomApi; itemId: strin
           </div>
         </fieldset>
       )}
+      {affected.map((mm) => {
+        const paid = paidOf(v.payments[mm.id]);
+        const owed = owedOf(v, v.bill, mm.id);
+        return (
+          <p key={mm.id} className="notice notice-warn mt-3">
+            {owed < 0
+              ? t("host.paidNowBack", { name: seatName(v, mm), paid: money(paid), amount: money(-owed) })
+              : t("host.paidNowMore", { name: seatName(v, mm), paid: money(paid), amount: money(owed) })}
+          </p>
+        );
+      })}
       {it && it.qty > 1 && it.qty <= 20 && (
         <button type="button" className="btn-quiet tap -ml-2 mt-2 text-[15px]" onClick={() => { room.send({ type: "split_units", itemId: it.id, newIds: Array.from({ length: it.qty - 1 }, () => crypto.randomUUID()) }); onClose(); }}>{t("table.units", { n: it.qty })}</button>
       )}

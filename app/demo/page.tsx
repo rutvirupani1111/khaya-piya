@@ -1,7 +1,7 @@
-import type { Metadata } from "next";
 import { Counter } from "@/components/studio/Counter";
+import { titled } from "@/lib/server/lang";
 
-export const metadata: Metadata = { title: "Sample bill · KhayaPiya" };
+export const generateMetadata = titled("title.sample");
 
 /** The sample bill, always opened fresh, with the "try this" path. */
 export default function Page() {

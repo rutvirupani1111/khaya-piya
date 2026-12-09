@@ -196,12 +196,12 @@ const DEMO_STEPS = ["demo.try1", "demo.try2", "demo.try3", "demo.try4"] as const
  */
 export function DemoGuide({ at, onReset, done = false, children }: { at: 1 | 2 | 3 | 4; onReset: () => void; done?: boolean; children?: React.ReactNode }) {
   const { t } = usePrefs();
-  const reset = <button type="button" onClick={onReset} className="btn-quiet tap -my-2 shrink-0 text-sm">{t("demo.reset")}</button>;
+  const reset = <button type="button" onClick={onReset} className="btn-quiet tap -my-2 -ml-2 shrink-0 text-sm min-[400px]:ml-0">{t("demo.reset")}</button>;
   if (at > 1) {
     return (
       <section aria-label={t("demo.label")} className="notice notice-warn mt-3">
         <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-          <p className="min-w-0 flex-1"><b>{t("demo.label")}:</b> {done ? t("demo.doneNext") : t(DEMO_STEPS[at - 1])}</p>
+          <p className="min-w-0 flex-[1_1_100%] min-[400px]:flex-1"><b>{t("demo.label")}:</b> {done ? t("demo.doneNext") : t(DEMO_STEPS[at - 1])}</p>
           {reset}
         </div>
         {children}
@@ -211,7 +211,7 @@ export function DemoGuide({ at, onReset, done = false, children }: { at: 1 | 2 |
   return (
     <section aria-label={t("demo.label")} className="notice notice-warn mt-3">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-        <p className="min-w-0 flex-1 font-semibold">{t("demo.banner")}</p>
+        <p className="min-w-0 flex-[1_1_100%] font-semibold min-[400px]:flex-1">{t("demo.banner")}</p>
         {reset}
       </div>
       <ol className="mt-1.5 space-y-1 text-[15px]">
@@ -261,6 +261,15 @@ export function Tick({ size = 18 }: { size?: number }) {
 }
 
 /** Under a name field: once the name reaches the 24-letter limit, say so, so it is never cut off without a word. */
+/** A name over the limit: a paste is cut at the last whole word that fits, typing simply stops at the limit. */
+export function fitName(next: string, prev: string, max = 24) {
+  if (next.length <= max) return next;
+  if (next.length - prev.length <= 1) return next.slice(0, max);
+  const cut = next.slice(0, max + 1);
+  const sp = cut.lastIndexOf(" ");
+  return (sp > 0 ? cut.slice(0, sp) : next.slice(0, max)).trim();
+}
+
 export function NameLimit({ value, max = 24 }: { value: string; max?: number }) {
   const { t } = usePrefs();
   if (value.length < max) return null;

@@ -1,11 +1,11 @@
-import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Ledger } from "@/components/khata/Ledger";
 import { getGroup } from "@/lib/db/tenant";
 import { currentUser } from "@/lib/server/auth";
+import { titled } from "@/lib/server/lang";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Group · KhayaPiya", robots: { index: false } };
+export const generateMetadata = titled("title.group", { robots: { index: false } });
 
 export default async function Page({ params }: { params: Promise<{ groupId: string }> }) {
   const { groupId } = await params;

@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: { params: Promise<{ code: str
   const description = s
     ? `${s.isDemo ? "Sample bill, no real money. " : ""}${host} paid${total != null ? ` ₹${rupees(total)}` : ""} at ${place}. Open to see your share and pay by UPI.`
     : "Split a restaurant bill with friends and pay your exact share by UPI.";
-  const title = s ? `${s.isDemo ? "Sample bill: " : ""}${s.restaurant || "Bill"} · KhayaPiya` : "KhayaPiya";
+  const title = s ? `${s.isDemo ? "Sample bill: " : ""}${s.restaurant || "Bill"} · KhayaPiya` : room ? "Bill closed · KhayaPiya" : "Bill not found · KhayaPiya";
   return {
     robots: { index: false, follow: false },
     referrer: "no-referrer",

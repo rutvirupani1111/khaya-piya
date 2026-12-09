@@ -1,14 +1,13 @@
-import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
 import { billOf } from "@/lib/room/ops";
 import { loadRoom } from "@/lib/server/room";
 import { sha256 } from "@/lib/server/security";
-import { serverLang } from "@/lib/server/lang";
+import { serverLang, titled } from "@/lib/server/lang";
 import { rupees } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { robots: { index: false, follow: false }, title: "Take over this bill · KhayaPiya" };
+export const generateMetadata = titled("title.takeOver", { robots: { index: false, follow: false } });
 
 /**
  * Where a "Move to another phone" link lands. Opening it changes nothing (a chat app's link preview opens it too);

@@ -1,13 +1,13 @@
-import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { OrderPad } from "@/components/khata/OrderPad";
 import { AppHeader } from "@/components/ui";
 import { langFrom, tr } from "@/lib/i18n";
 import { currentUser } from "@/lib/server/auth";
+import { titled } from "@/lib/server/lang";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Sign in · KhayaPiya", robots: { index: false } };
+export const generateMetadata = titled("title.signIn", { robots: { index: false } });
 
 /**
  * Where to go after signing in: a path on this site only. "/\evil.example" and "//evil.example" both read as

@@ -1,7 +1,6 @@
-import type { Metadata } from "next";
-import { serverLang } from "@/lib/server/lang";
+import { serverLang, titled } from "@/lib/server/lang";
 
-export const metadata: Metadata = { title: "Offline · KhayaPiya", robots: { index: false } };
+export const generateMetadata = titled("title.offline", { robots: { index: false } });
 
 /** What the service worker shows for a page it has never cached, when there is no network. */
 export default async function Offline() {

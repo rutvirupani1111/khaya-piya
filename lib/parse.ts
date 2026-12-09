@@ -39,6 +39,15 @@ const CHARGE_RX: [RegExp, ChargeKind][] = [
   [/\btip\b/i, "tip"],
   [/round\s*off|\br\/o\b|roundoff/i, "roundoff"],
   [/\bgst\b/i, "cgst"],
+  // Devanagari has no \b word edges in JS, so these match the word anywhere in the head
+  [/सीजीएसटी/u, "cgst"],
+  [/एसजीएसटी/u, "sgst"],
+  [/आईजीएसटी/u, "igst"],
+  [/वैट/u, "vat"],
+  [/सर्विस\s*चार्ज|सेवा\s*(?:शुल्क|कर)/u, "service"],
+  [/छूट|डिस्काउंट/u, "discount"],
+  [/राउंड\s*ऑफ/u, "roundoff"],
+  [/जीएसटी/u, "cgst"],
 ];
 // whole words only: "table" must not hide "Vegetable Biryani", nor "date" a "Dates shake"
 const IGNORE = /\b(?:gstin|fssai|table(?:\s*no)?|waiter|steward|date|time|thank(?:s| you)?|visit again|bill\s*no|invoice|cashier|ph|phone|mob(?:ile)?|address|kot|covers|pax)\b/i;
@@ -51,7 +60,52 @@ const COUNT_TOTAL = /\btotal\s*(?:qty|quantity|items?|nos?)\b|\b(?:qty|quantity|
 const TYPED_IGNORE = /^\W*(?:gstin|gst\s*no|fssai|table(?:\s*no)?|tbl|waiter|steward|captain|date|dt|time|thank(?:s| you)?|visit again|bill\s*no|bill\s*#|invoice|inv\s*no|order\s*no|cashier|ph|phone|tel|mob(?:ile)?|address|kot|covers|pax|guests?|cash|change|tender(?:ed)?|card|upi|paid\s*by|balance)\b/i;
 /** The column heads printed above the dishes: "Item Qty Rate Amount", "Particulars Qty Amt". */
 const HEADER = /^\W*(?:s\.?\s*no\.?|sr\.?\s*no\.?|sl\.?\s*no\.?|#)?\s*(?:item|items|particulars|description|dish(?:es)?)\b(?:.*\b(?:qty|rate|amount|amt|price|total)\b)?\s*$/i;
-const SUBTOTAL = /sub\s*-?\s*total/i;
+const SUBTOTAL_EN = /sub\s*-?\s*total/i;
+/** "सब टोटल", "उप योग": the sub total in Hindi. */
+const SUBTOTAL_HI = /^\W*(?:सब\s*-?\s*टोटल|उप\s*-?\s*योग)/u;
+/** "कुल", "कुल योग", "कुल राशि", "टोटल", "योग", "ग्रैंड टोटल": the bill's total in Hindi, never a dish. */
+const GRAND_HI = /^[\s:.\-]*(?:ग्रैंड\s*टोटल|कुल(?:\s*(?:योग|राशि|रकम|बिल|देय|भुगतान))?|टोटल|योग|देय\s*राशि)[\s:.\-=]*$/u;
+const SUBTOTAL = { test: (h: string) => SUBTOTAL_EN.test(h) || SUBTOTAL_HI.test(h) };
+const isGrand = (h: string) => GRAND.test(h) || GRAND_HI.test(h);
+
+/**
+ * Lines that start with a serial number and no dot ("2 Butter Naan x4 @ 60 240", "3 Dal Tadka 220"). A leading
+ * number is a serial, not a count, when the rest of the line carries its own count or rate, or when the leading
+ * numbers run 1, 2, 3 down the bill. Returns the indexes of those lines.
+ */
+export function serialLines(parts: string[]): Set<number> {
+  const LEAD = /^(\d{1,3})\s+(?![xX×*]\s)(?=\p{L})/u;
+  const OWN = [
+    /\s(?:[xX×*]\s?)?\d{1,2}\s*(?:[xX×*]\s*@?|@)\s*(?:₹|rs\.?|inr)?\s*\d/i, // "Naan x4 @ 60", "Coke 2 @ 45"
+    /\s[xX×*]\s?\d{1,2}\s+(?:₹|rs\.?|inr)?\s*\d/i, // "Naan x4 240"
+    /\p{L}.*?\s\d{1,2}\s+(?:₹|rs\.?|inr)?\s*\d+(?:\.\d{1,2})?\s*$/iu, // "Paneer Tikka 1 280", "Bun Maska 2 60 120"
+  ];
+  const lead: { i: number; n: number; own: boolean }[] = [];
+  parts.forEach((p, i) => {
+    const t = p.trim();
+    const m = t.match(LEAD);
+    if (!m) return;
+    const rest = t.slice(m[0].length);
+    lead.push({ i, n: Number(m[1]), own: OWN.some((rx) => rx.test(" " + rest)) });
+  });
+  const out = new Set<number>();
+  for (const l of lead) if (l.own) out.add(l.i);
+  // runs that count up 1, 2, 3... from 1: three or more in a row, or two when one of them is already sure
+  let run: typeof lead = [];
+  const flush = () => {
+    if (run.length >= 3 || (run.length >= 2 && run.some((r) => r.own))) for (const r of run) out.add(r.i);
+    run = [];
+  };
+  for (const l of lead) {
+    if (run.length && l.n === run[run.length - 1].n + 1) run.push(l);
+    else {
+      flush();
+      if (l.n === 1) run.push(l);
+    }
+  }
+  flush();
+  return out;
+}
 /** The kind of charge a line names (CGST, VAT, service, discount...), or null for a dish. */
 export function chargeKind(head: string): ChargeKind | null {
   return CHARGE_RX.find(([rx]) => rx.test(head))?.[1] ?? null;
@@ -70,7 +124,9 @@ function paise(intPart: string, dec?: string) {
 }
 
 export function parseBill(text: string): { lines: ParsedLine[]; subtotal: number | null; total: number | null; restaurant: string } {
-  const raw = normaliseDigits(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const raw0 = normaliseDigits(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const serial = serialLines(raw0);
+  const raw = raw0.map((l, i) => (serial.has(i) ? l.replace(/^\d{1,3}\s+/, "") : l));
   const lines: ParsedLine[] = [];
   let subtotal: number | null = null;
   let total: number | null = null;
@@ -87,7 +143,7 @@ export function parseBill(text: string): { lines: ParsedLine[]; subtotal: number
     }
     const amount = paise(m[1], m[2]);
     let head = l.slice(0, m.index).trim().replace(/[.:=\-–]+$/, "").trim();
-    if (GRAND.test(head)) {
+    if (isGrand(head)) {
       total = amount;
       lines.push({ type: "total", name: head, qty: 1, rate: null, amount, src: i, raw: l });
       continue;
@@ -257,7 +313,7 @@ function quickRow(part: string): Row | "unread" | null {
   const head = (m ? s.slice(0, m.index) : s).trim().replace(/[.:=\-–]+$/, "").trim();
   const amount = m ? (m[1] ? -1 : 1) * Math.round(Number(m[2]) * 100) : null;
   if (SUBTOTAL.test(head)) return amount != null ? { t: "subtotal", amount: Math.abs(amount) } : "unread";
-  if (GRAND.test(head)) return amount != null ? { t: "total", amount: Math.abs(amount) } : "unread";
+  if (isGrand(head)) return amount != null ? { t: "total", amount: Math.abs(amount) } : "unread";
   // "Total GST 44" is the taxes summed: kept only when the separate tax lines are not typed too
   const taxSum = TAX_SUM.test(head);
   const kind = chargeKind(head) ?? (taxSum ? "cgst" : null);
@@ -291,7 +347,10 @@ export function parseQuickAll(text: string): { lines: QuickLine[]; charges: Quic
   let plainBefore: number | null = null;
   let plainAfter: number | null = null;
   const joined = normaliseDigits(text).replace(/(\d),(?=\d{3}(?!\d)|\d{2},\d)/g, "$1");
-  for (const part of joined.split(/[,\n;]/)) {
+  const parts = joined.split(/[,\n;]/);
+  const serial = serialLines(parts);
+  for (let pi = 0; pi < parts.length; pi++) {
+    const part = serial.has(pi) ? parts[pi].trim().replace(/^\d{1,3}\s+/, "") : parts[pi];
     if (!part.trim()) continue;
     const r = quickRow(part);
     const wasFirst = first;

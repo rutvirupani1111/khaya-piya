@@ -9,7 +9,7 @@ import { isPlaceholder, kvGet, uid, type Draft } from "@/lib/draft";
 import { Money } from "../art";
 import { Tiffin, tiffinInk } from "../khata/art";
 import { usePrefs } from "../Prefs";
-import { AppHeader, BottomBar, Confirm, DemoGuide, MissingDraft, PersonBadge, Sheet, StepHeader, badgesFor, useSnack } from "../ui";
+import { AppHeader, BottomBar, Confirm, DemoGuide, MissingDraft, PersonBadge, Sheet, StepHeader, badgesFor, fitName, useSnack } from "../ui";
 import { detachGroup, fetchGroup, seatsFromGroup, type GroupLite } from "./Counter";
 import { useDraft } from "./useDraft";
 
@@ -159,7 +159,7 @@ export function Table({ localId }: { localId: string }) {
                     )}
                   </div>
                   {(cl.length > 1 || it.qty > 1) && (
-                    <div className="mt-1 flex flex-wrap gap-x-2">
+                    <div className="-ml-2 mt-1 flex flex-wrap gap-x-2">
                       {cl.length > 1 && <button type="button" onClick={() => setUneven(it.id)} className="btn-quiet tap text-[15px]">{t("table.uneven")}</button>}
                       {it.qty > 1 && it.qty <= 20 && (
                         <button type="button" onClick={() => { update((x) => splitUnits(x, it.id, Array.from({ length: it.qty - 1 }, () => uid())) ?? x); snack.show(t("table.splitDone", { n: it.qty, name: it.name }), undo); }} className="btn-quiet tap text-[15px]">
@@ -194,7 +194,7 @@ export function Table({ localId }: { localId: string }) {
             {d.members.length < 20 && (
               <form onSubmit={(e) => { e.preventDefault(); addFriend(); }} className="mt-2 flex gap-2">
                 <label htmlFor="kp-friend" className="sr-only">{t("table.friendName")}</label>
-                <input id="kp-friend" value={friend} maxLength={24} onChange={(e) => setFriend(e.target.value)} placeholder={t("table.friendName")} autoComplete="off" className="field min-w-0 flex-1" />
+                <input id="kp-friend" value={friend} onChange={(e) => setFriend(fitName(e.target.value, friend))} placeholder={t("table.friendName")} autoComplete="off" className="field min-w-0 flex-1" />
                 <button type="submit" disabled={!friend.trim()} className="btn btn-secondary shrink-0">{t("table.addFriend")}</button>
               </form>
             )}

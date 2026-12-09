@@ -10,7 +10,7 @@ import { deleteLine } from "@/lib/money/check";
 import type { OcrLine } from "@/lib/ocr";
 import { classify, parseBill, parseQuickAll } from "@/lib/parse";
 import { DEMO_TEXT, demoDraft, kvGet, kvSet, saveDraft, uid, type Draft, type DraftMember } from "@/lib/draft";
-import { Money, Printer } from "../art";
+import { Money, Printer, ink } from "../art";
 import { Tiffin, tiffinInk } from "../khata/art";
 import { usePrefs } from "../Prefs";
 import { AppHeader, BottomBar, DemoGuide, MissingDraft, Sheet, StepHeader, useSnack } from "../ui";
@@ -726,7 +726,47 @@ function HowItWorks({ className = "", gemini = false }: { className?: string; ge
           </li>
         ))}
       </ol>
+      <TableArt className="mt-10 hidden w-full max-w-md md:block" />
     </section>
+  );
+}
+
+/** Decoration for wide screens only: the bill on the table and what each of four friends pays, from the sample. */
+function TableArt({ className = "" }: { className?: string }) {
+  const seats = [
+    { x: 64, y: 54, l: "A", amt: "₹99" },
+    { x: 336, y: 54, l: "Z", amt: "₹517" },
+    { x: 64, y: 148, l: "K", amt: "₹616" },
+    { x: 336, y: 148, l: "T", amt: "₹451" },
+  ];
+  return (
+    <svg viewBox="0 0 400 230" className={className} aria-hidden="true" focusable="false">
+      <rect x="8" y="12" width="384" height="206" rx="28" strokeWidth="1.5" style={{ fill: "var(--surface)", stroke: "var(--line)" }} />
+      {seats.map((p, i) => (
+        <line key={`l${i}`} x1={p.x < 200 ? p.x + 24 : p.x - 24} y1={p.y} x2={p.x < 200 ? 150 : 250} y2={p.y < 100 ? 80 : 140} strokeWidth="1.5" strokeDasharray="4 5" style={{ stroke: "var(--line-strong)" }} />
+      ))}
+      <path d="M150 34h100v148l-8.3 6-8.4-6-8.3 6-8.4-6-8.3 6-8.3-6-8.4 6-8.3-6-8.4 6-8.3-6-8.3 6-8.4-6z" fill="#fffaf0" stroke="#1B1A17" strokeWidth="1.5" strokeLinejoin="round" />
+      <rect x="166" y="50" width="68" height="7" rx="3.5" fill="#A61E1E" />
+      {[70, 86, 102, 118].map((y, i) => (
+        <g key={y}>
+          <rect x="166" y={y} width={[40, 32, 44, 28][i]} height="5" rx="2.5" fill="#5F6B70" opacity="0.55" />
+          <rect x="220" y={y} width="14" height="5" rx="2.5" fill="#5F6B70" opacity="0.55" />
+        </g>
+      ))}
+      <line x1="166" y1="138" x2="234" y2="138" stroke="#1B1A17" strokeWidth="1" strokeDasharray="3 3" />
+      <rect x="166" y="148" width="30" height="7" rx="3.5" fill="#1B1A17" />
+      <rect x="212" y="148" width="22" height="7" rx="3.5" fill="#1B1A17" />
+      {seats.map((p, i) => {
+        const c = ink(i + 1);
+        return (
+          <g key={p.l}>
+            <circle cx={p.x} cy={p.y} r="22" style={{ fill: c.badge }} />
+            <text x={p.x} y={p.y + 7} textAnchor="middle" fontSize="20" fontWeight="700" style={{ fill: c.on }}>{p.l}</text>
+            <text x={p.x} y={p.y + 44} textAnchor="middle" fontSize="16" fontWeight="600" style={{ fill: "var(--text)" }}>{p.amt}</text>
+          </g>
+        );
+      })}
+    </svg>
   );
 }
 

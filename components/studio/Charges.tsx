@@ -153,7 +153,12 @@ export function Charges({ localId }: { localId: string }) {
   // say what is wrong, not just that something is
   const firstProblem = problems[0]?.kind;
   const fixWhy = firstProblem === "off" ? t("send.fixOff") : firstProblem === "gap" ? t("send.fixGap") : firstProblem === "unclaimed" ? t("send.fixDishes") : t("send.fixFirst");
-  const reason = !ok ? fixWhy : !payee.trim() ? t("send.needName") : payeeBad ? t("room.payeeBad") : !d.demo && !VPA_OK.test(vpa.trim()) ? t("send.needVpa") : "";
+  const reason = !ok ? fixWhy : !payee.trim() ? t("send.needName") : payeeBad ? t("room.payeeBad") : !d.demo && !VPA_OK.test(vpa.trim()) ? (vpa.trim() ? t("room.vpaBad") : t("send.needVpa")) : "";
+  // say only what this bill has: no "service charge" line on a bill without one
+  const live = d.charges.filter((c) => !c.removed && !c.included);
+  const hasTax = live.some((c) => ["cgst", "sgst", "utgst", "igst", "vat"].includes(c.kind));
+  const hasService = live.some((c) => c.kind === "service");
+  const subKey = hasTax && hasService ? "charges.sub" : hasTax ? "charges.subTax" : hasService ? "charges.subService" : live.length ? "charges.subOther" : null;
 
   return (
     <main className="mx-auto min-h-dvh max-w-xl px-4 pb-40 lg:max-w-6xl lg:pb-16">
@@ -163,7 +168,7 @@ export function Charges({ localId }: { localId: string }) {
           <StepHeader step={3} back={`/bill/${d.id}`} backLabel={t("back.who")} />
           {d.demo && <DemoGuide at={3} onReset={() => router.replace("/demo")} />}
           <h1 id="kp-each" className="display mt-4 text-3xl">{t("charges.each")}</h1>
-          <p className="mt-1 text-[var(--muted)]">{t("charges.sub")}</p>
+          {subKey && <p className="mt-1 text-[var(--muted)]">{t(subKey)}</p>}
 
           <section className="mt-4 space-y-2" aria-live="polite">
             {ok ? (
@@ -270,7 +275,7 @@ export function Charges({ localId }: { localId: string }) {
             {!d.demo && (
               <>
                 <label htmlFor="kp-vpa" className="mt-3 block font-semibold">{t("room.vpa")}</label>
-                <input id="kp-vpa" value={vpa} onChange={(e) => setVpa(e.target.value.trim())} placeholder={t("room.vpaPh")} aria-invalid={vpaBad} aria-describedby="kp-vpa-hint" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} className="field mt-1" />
+                <input id="kp-vpa" value={vpa} onChange={(e) => setVpa(e.target.value.replace(/\s+/g, ""))} placeholder={t("room.vpaPh")} aria-invalid={vpaBad} aria-describedby="kp-vpa-hint" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} className="field mt-1" />
                 <p id="kp-vpa-hint" className={`mt-1 text-sm ${vpaBad ? "font-semibold text-[var(--error)]" : "text-[var(--muted)]"}`}>{vpaBad ? t("room.vpaBad") : t("room.vpaHint")}</p>
               </>
             )}

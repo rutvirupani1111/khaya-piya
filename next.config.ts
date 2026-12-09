@@ -25,6 +25,8 @@ const nextConfig: NextConfig = {
     return [
       { source: "/bill/:id(demo-[^/]+)", destination: "/demo", permanent: false },
       { source: "/bill/:id(demo-[^/]+)/:rest*", destination: "/demo", permanent: false },
+      // browsers ask for /favicon.ico on their own; the app icon answers instead of a 404
+      { source: "/favicon.ico", destination: "/icon-192.png", permanent: true },
     ];
   },
   async headers() {

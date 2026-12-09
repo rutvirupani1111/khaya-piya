@@ -241,9 +241,27 @@ label:has(> input.sr-only:focus-visible) { outline: 3px solid var(--focus); outl
     linear-gradient(90deg, rgba(0, 0, 0, 0.35), transparent 18%, transparent 82%, rgba(0, 0, 0, 0.25));
   color: #f6eed9;
 }
+/* a fold-out row shows that it opens: a chevron at its end that turns over when open */
+details > summary:not(.list-none):not(:has(> svg)) { list-style: none; }
+details > summary:not(.list-none):not(:has(> svg))::-webkit-details-marker { display: none; }
+details > summary:not(.list-none):not(:has(> svg))::after {
+  content: "";
+  flex-shrink: 0;
+  width: 0.5em;
+  height: 0.5em;
+  margin-left: auto;
+  margin-right: 0.25em;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  opacity: 0.7;
+  transform: translateY(-0.15em) rotate(45deg);
+  transition: transform 150ms;
+}
+details[open] > summary:not(.list-none):not(:has(> svg))::after { transform: translateY(0.15em) rotate(-135deg); }
+
+/* a plain cream page: no ruled lines or margin rules running through the fields */
 .ledger {
   background-color: #f7f0dc;
-  background-image: linear-gradient(90deg, transparent 46px, #d62828 46px, #d62828 47.5px, transparent 47.5px, transparent 50px, #d62828 50px, #d62828 51.5px, transparent 51.5px), repeating-linear-gradient(180deg, transparent 0 31px, rgba(31, 138, 138, 0.25) 31px 32px);
   color: var(--ink);
 }
 /* the sign-in card: a plain sheet with one red rule under its title */
