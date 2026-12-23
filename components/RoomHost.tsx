@@ -307,6 +307,7 @@ function HostItemSheet({ room, itemId, onClose }: { room: RoomApi; itemId: strin
     const amount = toPaise(amt);
     if (!name.trim()) return setErr(t("line.needName"));
     if (amount == null) return setErr(t("line.badAmount"));
+    if (amount > 100_000_000) return setErr(t("err.tooBig"));
     // only send a change when something changed: opening a line to move who had it is not an edit
     if (it) {
       if (name.trim() !== it.name || qty !== it.qty || amount !== it.amount) room.send({ type: "edit_item", id: it.id, name: name.trim(), qty, amount, kind: it.kind });
@@ -361,7 +362,7 @@ function HostItemSheet({ room, itemId, onClose }: { room: RoomApi; itemId: strin
           </p>
         );
       })}
-      {it && it.qty > 1 && it.qty <= 20 && (
+      {it && it.qty > 1 && it.qty <= 20 && v.items.length + it.qty - 1 <= 80 && (
         <button type="button" className="btn-quiet tap -ml-2 mt-2 text-[15px]" onClick={() => { room.send({ type: "split_units", itemId: it.id, newIds: Array.from({ length: it.qty - 1 }, () => crypto.randomUUID()) }); onClose(); }}>{t("table.units", { n: it.qty })}</button>
       )}
       {err && <p role="alert" className="mt-2 font-semibold text-[var(--error)]">{err}</p>}
@@ -501,7 +502,7 @@ function HostTotalSheet({ room, onClose }: { room: RoomApi; onClose: () => void 
   const [err, setErr] = useState(false);
   const save = () => {
     const p = val.trim() ? toPaise(val) : null;
-    if (val.trim() && (p == null || p <= 0)) return setErr(true);
+    if (val.trim() && (p == null || p <= 0 || p > 100_000_000)) return setErr(true);
     room.send({ type: "set_total", total: p });
     onClose();
   };

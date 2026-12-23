@@ -15,10 +15,11 @@ const Body = z.object({
   restaurant: z.string().max(60).default(""),
   payeeName: z.string().trim().min(1).max(40),
   vpa: z.string().max(320),
-  printedTotal: z.number().int().min(0).max(100_000_000).nullable(),
+  // amounts over the ceiling are refused below with the words that say why, not as a broken bill
+  printedTotal: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable(),
   members: z.array(z.object({ id: uuid, seat: z.number().int().min(1).max(20), name: z.string().min(1).max(24), personId: uuid.nullable().optional() })).min(1).max(20),
   groupId: uuid.nullable().optional(),
-  items: z.array(z.object({ id: uuid, name: z.string().min(1).max(60), qty: z.number().int().min(1).max(99), amount: z.number().int().min(0).max(100_000_000), kind: z.enum(["food", "drink", "other"]) })).max(80),
+  items: z.array(z.object({ id: uuid, name: z.string().min(1).max(60), qty: z.number().int().min(1).max(99), amount: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), kind: z.enum(["food", "drink", "other"]) })).max(80),
   charges: z
     .array(
       z.object({
@@ -61,7 +62,7 @@ export async function POST(req: NextRequest) {
   let items = body.items.map((i) => ({ ...i, id: low(i.id), name: i.name.trim() }));
   if (seats.some((m) => !m.name)) return failK("err.name");
   if (items.some((i) => !i.name)) return failK("err.badBill");
-  if (items.reduce((a, i) => a + i.amount, 0) > 100_000_000) return failK("err.tooBig");
+  if (items.reduce((a, i) => a + i.amount, 0) > 100_000_000 || (body.printedTotal ?? 0) > 100_000_000) return failK("err.tooBig");
   const ids = new Set(items.map((i) => i.id));
   const mids = new Set(seats.map((m) => m.id));
   // one id twice would be one seat, dish or charge written over another

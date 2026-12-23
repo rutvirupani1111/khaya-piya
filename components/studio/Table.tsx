@@ -3,7 +3,7 @@
 import { AnimatePresence } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { allocate, computeBill, rupees } from "@/lib/money";
+import { computeBill, rupees, type BillResult } from "@/lib/money";
 import { splitUnits } from "@/lib/money/check";
 import { isPlaceholder, kvGet, uid, type Draft } from "@/lib/draft";
 import { Money } from "../art";
@@ -161,7 +161,7 @@ export function Table({ localId }: { localId: string }) {
                   {(cl.length > 1 || it.qty > 1) && (
                     <div className="-ml-2 mt-1 flex flex-wrap gap-x-2">
                       {cl.length > 1 && <button type="button" onClick={() => setUneven(it.id)} className="btn-quiet tap text-[15px]">{t("table.uneven")}</button>}
-                      {it.qty > 1 && it.qty <= 20 && (
+                      {it.qty > 1 && it.qty <= 20 && d.items.length + it.qty - 1 <= 80 && (
                         <button type="button" onClick={() => { update((x) => splitUnits(x, it.id, Array.from({ length: it.qty - 1 }, () => uid())) ?? x); snack.show(t("table.splitDone", { n: it.qty, name: it.name }), undo); }} className="btn-quiet tap text-[15px]">
                           {t("table.units", { n: it.qty })}
                         </button>
@@ -221,7 +221,7 @@ export function Table({ localId }: { localId: string }) {
         </aside>
       </div>
 
-      <AnimatePresence>{uneven && <UnevenSheet key={uneven} d={d} itemId={uneven} nameOf={nameOf} onClose={() => setUneven(null)} update={update} />}</AnimatePresence>
+      <AnimatePresence>{uneven && <UnevenSheet key={uneven} d={d} bill={bill} itemId={uneven} nameOf={nameOf} onClose={() => setUneven(null)} update={update} />}</AnimatePresence>
       <AnimatePresence>
         {person && (
           <PersonSheet key={person} d={d} memberId={person} nameOf={nameOf} onClose={() => setPerson(null)}
@@ -240,24 +240,23 @@ export function Table({ localId }: { localId: string }) {
 }
 
 /** Uneven shares of one dish: each person gets a number of shares, and the amounts follow, to the paisa. */
-function UnevenSheet({ d, itemId, nameOf, onClose, update }: { d: Draft; itemId: string; nameOf: (id: string) => string; onClose: () => void; update: (fn: (d: Draft) => Draft) => void }) {
+function UnevenSheet({ d, bill, itemId, nameOf, onClose, update }: { d: Draft; bill: BillResult; itemId: string; nameOf: (id: string) => string; onClose: () => void; update: (fn: (d: Draft) => Draft) => void }) {
   const { t } = usePrefs();
   const cl = d.claims.filter((c) => c.itemId === itemId);
   const it = d.items.find((i) => i.id === itemId);
   if (!it) return null;
-  const seat = (id: string) => d.members.find((x) => x.id === id)?.seat ?? 99;
-  // the same split the bill uses, so the preview never differs from the charge by a paisa
-  const { shares } = allocate(it.amount, cl.map((c) => c.weight), cl.map((c) => seat(c.memberId)));
+  // each person's part of this dish read from the bill itself, spare paisa included, so it is the paisa they pay
+  const shareOf = (memberId: string) => bill.perMember[memberId]?.lines.find((l) => l.itemId === itemId)?.share ?? 0;
   const set = (memberId: string, w: number) => update((x) => ({ ...x, claims: x.claims.map((c) => (c.itemId === itemId && c.memberId === memberId ? { ...c, weight: Math.max(1, Math.min(12, w)) } : c)) }));
   const equal = () => update((x) => ({ ...x, claims: x.claims.map((c) => (c.itemId === itemId ? { ...c, weight: 1 } : c)) }));
   return (
     <Sheet title={<>{t("uneven.title", { name: it.name })} <Money p={it.amount} className="num font-normal text-[var(--muted)]" /></>} onClose={onClose}>
       <p className="mt-1 text-[15px] text-[var(--muted)]">{t("uneven.hint")}</p>
       <ul className="mt-3 divide-y divide-[var(--line)]">
-        {cl.map((c, k) => (
+        {cl.map((c) => (
           <li key={c.memberId} className="flex items-center gap-3 py-2">
             <span className="wrap-any clamp-2 min-w-0 flex-1 font-semibold">{nameOf(c.memberId)}</span>
-            <Money p={shares[k]} className="num shrink-0 text-[var(--muted)]" />
+            <Money p={shareOf(c.memberId)} className="num shrink-0 text-[var(--muted)]" />
             <span className="flex shrink-0 items-center gap-1" role="group" aria-label={t("uneven.sharesOf", { name: nameOf(c.memberId) })}>
               <button type="button" aria-label={t("uneven.less", { name: nameOf(c.memberId) })} disabled={c.weight <= 1} className="btn btn-secondary w-11 px-0 text-xl" onClick={() => set(c.memberId, c.weight - 1)}>−</button>
               <span className="num w-7 text-center font-semibold" aria-live="polite">{c.weight}</span>

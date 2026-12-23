@@ -563,7 +563,7 @@ function TotalSheet({ d, computed, onClose, update }: { d: Draft; computed: numb
       return onClose();
     }
     const p = toPaise(val);
-    if (p == null || p <= 0) return setErr(true);
+    if (p == null || p <= 0 || p > 100_000_000) return setErr(true);
     update((x) => ({ ...x, printedTotal: p }));
     onClose();
   };

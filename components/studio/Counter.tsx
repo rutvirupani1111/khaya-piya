@@ -393,7 +393,10 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
 
   const bill = computeBill({ members: d.members, items: d.items, charges: d.charges, claims: [], printedTotal: d.printedTotal });
   const lineSum = bill.computedTotal - bill.autoRoundoff;
-  const gap = d.printedTotal != null ? d.printedTotal - lineSum : 0;
+  // a rupee or less between the lines and the total is the restaurant rounding it off: the bill carries it as a
+  // round off line, so it is never called a missing dish or a line read twice
+  const rounded = bill.autoRoundoff;
+  const gap = d.printedTotal != null && !rounded ? d.printedTotal - lineSum : 0;
   const lines = d.items;
   const busy = printing !== "idle";
   const showBill = lines.length > 0 || busy || typing || d.charges.length > 0;
@@ -444,7 +447,7 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
       return;
     }
     const p = toPaise(v);
-    if (p == null || p <= 0) return setGtErr(true);
+    if (p == null || p <= 0 || p > 100_000_000) return setGtErr(true);
     setGtErr(false);
     setGt(null);
     if (p !== d.printedTotal) update((x) => ({ ...x, printedTotal: p }));
@@ -600,7 +603,7 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
               </div>
               {d.printedTotal != null && lines.length > 0 && !busy && (
                 gap === 0 ? (
-                  <p role="status" className="mt-3 rounded-lg bg-[#e3f1e6] px-3 py-2 font-semibold text-[#14532d]">{t("counter.match", { total: `₹${rupees(d.printedTotal)}` })}</p>
+                  <p role="status" className="mt-3 rounded-lg bg-[#e3f1e6] px-3 py-2 font-semibold text-[#14532d]">{t("counter.match", { total: `₹${rupees(d.printedTotal)}` })}{rounded ? ` (${t("charges.roundoff")} ${rounded > 0 ? "+" : "−"}₹${rupees(Math.abs(rounded))})` : ""}</p>
                 ) : (
                   <div role="status" className="mt-3 rounded-lg bg-[#fff0c2] px-3 py-2 text-[#4d3a00]">
                     <p>{gap > 0 ? t("counter.short", { sum: `₹${rupees(lineSum)}`, total: `₹${rupees(d.printedTotal)}`, gap: `₹${rupees(gap)}` }) : t("counter.over", { sum: `₹${rupees(lineSum)}`, total: `₹${rupees(d.printedTotal)}`, gap: `₹${rupees(-gap)}` })}</p>
@@ -802,6 +805,8 @@ function LineSheet({ d, id, crop, onClose, onSaved, onDeleted, update }: { d: Dr
     const p = toPaise(amt);
     if (!name.trim()) return setErr(t("line.needName"));
     if (p == null) return setErr(t("line.badAmount"));
+    // the same ceiling the bill is sent with, said here instead of at the last step
+    if (p > 100_000_000) return setErr(t("err.tooBig"));
     if (it) update((x) => ({ ...x, items: x.items.map((i) => (i.id === it.id ? { ...i, name: name.trim().slice(0, 60), qty, amount: p } : i)) }));
     else update((x) => ({ ...x, items: [...x.items, { id: uid(), name: name.trim().slice(0, 60), qty, amount: p, kind: classify(name) }] }));
     onSaved();
