@@ -5,13 +5,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api, fmtDate } from "@/lib/client";
 import { Money } from "../art";
-import { AppHeader } from "../ui";
+import { AppHeader, Sheet } from "../ui";
 import { usePrefs } from "../Prefs";
-import { useSheet } from "../useSheet";
-import { Bookmark, StepIcon, Tiffin, tiffinInk } from "./art";
 
 const snap = { type: "spring", stiffness: 520, damping: 34 } as const;
-const soft = { type: "spring", stiffness: 380, damping: 38 } as const;
 export type GroupKind = "flat" | "lunch" | "trip" | "other";
 export const KINDS: GroupKind[] = ["flat", "lunch", "trip", "other"];
 
@@ -20,6 +17,10 @@ interface HistRoom { code: string; restaurant: string; createdAt: string; status
 interface HistBill { id: string; groupId: string; groupName: string; description: string; createdAt: string; total: number; dishes: string; roomCode: string | null }
 export interface History { rooms: HistRoom[]; bills: HistBill[] }
 
+/** The server writes "Kharcha" when an expense has no name: show it in the reader's own words. */
+export const expenseTitle = (description: string, fallback: string) => (!description.trim() || description.trim() === "Kharcha" ? fallback : description);
+
+/** Signed in: your groups as a plain list, then the bills and expenses you have been part of. */
 export function KhataHome({ user, groups: initial, history: firstHistory }: { user: { name: string; vpa: string | null }; groups: GroupCard[]; history: History }) {
   const { t } = usePrefs();
   const [groups, setGroups] = useState(initial);
@@ -27,59 +28,57 @@ export function KhataHome({ user, groups: initial, history: firstHistory }: { us
   return (
     <main className="mx-auto min-h-dvh max-w-xl px-4 pb-24">
       <AppHeader />
-      <div className="mt-1 flex justify-end">
+      <div className="mt-6 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="display text-3xl">{t("khata.title")}</h1>
+          <p className="mt-1 text-[var(--muted)]">{t("khata.sub")}</p>
+        </div>
         <Profile user={user} />
       </div>
-      <h1 className="display mt-2 text-5xl">{t("khata.title")}</h1>
-      <p className="mt-1 text-base leading-snug opacity-85">{t("khata.sub")}</p>
 
       <HowItWorks initiallyOpen={groups.length === 0} />
 
-      {/* the shelf of tiffin carriers, one per recurring group */}
-      <section aria-labelledby="kp-shelf" className="relative mt-6">
-        <h2 id="kp-shelf" className="display text-2xl">{t("khata.shelf")}</h2>
-        <ul className="flex gap-3 overflow-x-auto px-1 pb-1 pt-2">
-          <AnimatePresence initial={false}>
-            {groups.map((g) => (
-              <m.li key={g.id} layout initial={{ y: -40, opacity: 0 }} animate={{ y: 0, opacity: g.pending ? 0.6 : 1 }} transition={{ type: "spring", stiffness: 420, damping: 32 }} className="shrink-0">
-                <Link href={g.pending ? "#" : `/khata/${g.id}`} aria-disabled={g.pending} className="press group flex w-28 flex-col items-center">
-                  <Tiffin n={tiffinInk(g.id)} tiers={g.kind === "trip" ? 2 : g.kind === "lunch" ? 4 : 3} />
-                  {/* jute string and a paper tag */}
-                  <span className="kot -mt-1 w-full rounded-sm px-2 py-1 text-center shadow-md">
-                    <span className="hand block truncate text-lg font-bold leading-tight">{g.name}</span>
-                    <span className="block text-sm opacity-70">{t(`khata.kind.${g.kind}`)} · {g.people} {t("khata.ppl")}</span>
-                    {g.myNet != null && g.myNet !== 0 && (
-                      <span className={`block text-sm font-semibold leading-tight ${g.myNet > 0 ? "text-[#1D6B3E]" : "text-[#A61E1E]"}`}>
-                        <Money p={g.myNet} sign />
-                        <span className="block text-sm font-normal">{g.myNet > 0 ? t("khata.youGet") : t("khata.youOwe")}</span>
-                      </span>
-                    )}
-                    {g.myNet === 0 && g.entries > 0 && <span className="block text-sm font-semibold text-[#2C6B5E]">{t("khata.even")}</span>}
-                  </span>
-                </Link>
-              </m.li>
-            ))}
-          </AnimatePresence>
-          {groups.length > 0 ? (
-            <li className="shrink-0">
-              <button type="button" onClick={() => setMaking(true)} className="tap press flex w-28 flex-col items-center opacity-80">
-                <Tiffin n={groups.length + 1} ghost />
-                <span className="hand mt-1 text-lg font-bold">+ {t("khata.newTiffin")}</span>
-              </button>
-            </li>
-          ) : (
-            <li className="shrink-0" aria-hidden="true">
-              <span className="flex w-28 flex-col items-center opacity-60"><Tiffin n={1} ghost /></span>
-            </li>
-          )}
-        </ul>
-        <div className="teak h-4 rounded shadow-md" />
-        <div className="mx-3 h-2 rounded-b bg-[#5b3b22]" />
-        {groups.length === 0 && (
-          <div className="mt-3">
-            <p className="text-base leading-snug">{t("khata.emptyShelf")}</p>
-            <button type="button" onClick={() => setMaking(true)} className="tap press mt-3 w-full rounded-md bg-[var(--stamp-red-deep)] text-lg font-semibold text-[#F6EED9] shadow">{t("khata.firstGroup")}</button>
+      <section aria-labelledby="kp-shelf" className="mt-6">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="kp-shelf" className="text-lg font-bold">{t("khata.shelf")}</h2>
+          {groups.length > 0 && <button type="button" onClick={() => setMaking(true)} className="btn btn-secondary btn-sm shrink-0">+ {t("khata.newTiffin")}</button>}
+        </div>
+        {groups.length === 0 ? (
+          <div className="card mt-2 p-4">
+            <p className="leading-snug">{t("khata.emptyShelf")}</p>
+            <button type="button" onClick={() => setMaking(true)} className="btn btn-primary mt-3 w-full text-lg">{t("khata.firstGroup")}</button>
           </div>
+        ) : (
+          <ul className="card mt-2 divide-y divide-[var(--line)]">
+            {groups.map((g) => {
+              const inner = (
+                <>
+                  <span className="min-w-0 flex-1">
+                    <span className="wrap-any clamp-2 block font-semibold leading-snug">{g.name}</span>
+                    <span className="block text-[15px] text-[var(--muted)]">{t(`khata.kind.${g.kind}`)} · {t(g.people === 1 ? "group.peopleOne" : "group.people", { n: g.people })}</span>
+                  </span>
+                  {g.myNet != null && g.myNet !== 0 ? (
+                    <span className="shrink-0 text-right leading-tight" style={{ color: g.myNet > 0 ? "var(--green)" : "var(--error)" }}>
+                      <Money p={Math.abs(g.myNet)} className="num block font-bold" />
+                      <span className="block text-sm font-semibold">{g.myNet > 0 ? t("khata.youGet") : t("khata.youOwe")}</span>
+                    </span>
+                  ) : g.myNet === 0 && g.entries > 0 ? (
+                    <span className="shrink-0 text-sm font-semibold text-[var(--green)]">{t("khata.even")}</span>
+                  ) : null}
+                  <Chevron />
+                </>
+              );
+              return (
+                <li key={g.id}>
+                  {g.pending ? (
+                    <span aria-busy="true" className="flex min-h-14 items-center gap-3 px-4 py-3 opacity-60">{inner}</span>
+                  ) : (
+                    <Link href={`/khata/${g.id}`} className="flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-[var(--hover)]">{inner}</Link>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
 
@@ -87,8 +86,7 @@ export function KhataHome({ user, groups: initial, history: firstHistory }: { us
 
       <AnimatePresence>
         {making && (
-          <NewTiffin
-            n={groups.length + 1}
+          <NewGroup
             onClose={() => setMaking(false)}
             onPending={(g) => setGroups((x) => [g, ...x])}
             onFailed={(id) => setGroups((x) => x.filter((g) => g.id !== id))}
@@ -99,6 +97,15 @@ export function KhataHome({ user, groups: initial, history: firstHistory }: { us
   );
 }
 
+function Chevron() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0 opacity-70">
+      <path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Your name and UPI ID, sign out, and closing the account (asked again first). */
 function Profile({ user }: { user: { name: string; vpa: string | null } }) {
   const { t } = usePrefs();
   const router = useRouter();
@@ -134,46 +141,52 @@ function Profile({ user }: { user: { name: string; vpa: string | null } }) {
     await api("/api/auth/logout", "POST", {}).catch(() => {});
     router.refresh();
   };
+  const close = () => {
+    setOpen(false);
+    setClosing(false);
+    setMsg("");
+  };
   return (
-    <div className="relative">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="tap press hand rounded-full border border-current px-3 text-lg font-bold">{user.name}</button>
+    <>
+      <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" className="btn btn-secondary btn-sm max-w-[45%] shrink-0">
+        <span className="min-w-0 truncate">{user.name}</span>
+      </button>
       <AnimatePresence>
         {open && (
-          <m.div initial={{ y: -8, opacity: 0, rotate: 0 }} animate={{ y: 0, opacity: 1, rotate: 1.5 }} exit={{ opacity: 0, y: -8 }} transition={snap} className="kot absolute right-0 z-40 mt-2 w-72 rounded-sm p-3 shadow-xl">
-            <label className="block text-sm font-semibold">{t("login.name")}
-              <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} className="tap hand mt-1 w-full border-b-2 border-[#1B1A17] bg-transparent text-xl outline-none" />
-            </label>
-            <label className="mt-2 block text-sm font-semibold">{t("room.vpa")}
-              <input value={vpa} onChange={(e) => setVpa(e.target.value.trim())} placeholder={t("room.vpaPh")} className="tap mt-1 w-full border-b-2 border-[#1B1A17] bg-transparent text-sm outline-none" />
-            </label>
-            <p className="mt-1 text-sm leading-snug opacity-75">{t("khata.vpaHint")}</p>
-            {msg && <p role="status" className="mt-1 text-sm">{msg}</p>}
-            <div className="mt-3 flex gap-2">
-              <button type="button" onClick={save} className="tap press flex-1 rounded-md bg-[var(--chutney-deep)] font-semibold text-white">{t("khata.save")}</button>
-              <button type="button" onClick={out} className="tap press rounded-md border border-[#1B1A17] px-3 text-sm font-semibold">{t("login.logout")}</button>
+          <Sheet title={t("khata.account")} onClose={close}>
+            <label htmlFor="kp-me-name" className="mt-3 block font-semibold">{t("login.name")}</label>
+            <input id="kp-me-name" value={name} maxLength={40} autoComplete="nickname" onChange={(e) => setName(e.target.value)} className="field mt-1" />
+            <label htmlFor="kp-me-vpa" className="mt-3 block font-semibold">{t("room.vpa")}</label>
+            <input id="kp-me-vpa" value={vpa} onChange={(e) => setVpa(e.target.value.trim())} placeholder={t("room.vpaPh")} inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="kp-me-vpa-hint" className="field mt-1" />
+            <p id="kp-me-vpa-hint" className="mt-1 text-sm text-[var(--muted)]">{t("khata.vpaHint")}</p>
+            {msg && <p role="status" className="mt-2 font-semibold">{msg}</p>}
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" onClick={out} className="btn btn-secondary">{t("login.logout")}</button>
+              <button type="button" onClick={save} className="btn btn-primary flex-1">{t("khata.save")}</button>
             </div>
             {/* erasing the account: asked twice, in plain words, with what stays and what goes */}
-            <div className="mt-3 border-t border-dashed border-[#1B1A1740] pt-2">
+            <div className="mt-5 border-t border-[var(--line)] pt-3">
               {!closing ? (
-                <button type="button" onClick={() => setClosing(true)} className="tap text-sm font-semibold text-[var(--stamp-red-deep)] underline underline-offset-4">{t("khata.closeAccount")}</button>
+                <button type="button" onClick={() => setClosing(true)} className="btn-quiet tap -ml-2 text-[var(--error)]">{t("khata.closeAccount")}</button>
               ) : (
-                <div role="alert">
-                  <p className="text-sm leading-snug">{t("khata.closeSure")}</p>
-                  <p className="mt-1 text-sm leading-snug opacity-75">{t("khata.closePasskey")}</p>
-                  <div className="mt-2 flex gap-2">
-                    <button type="button" disabled={busy} onClick={erase} className="tap press flex-1 rounded-md bg-[var(--stamp-red-deep)] text-sm font-semibold text-[#F6EED9] disabled:opacity-50">{busy ? "..." : t("khata.closeYes")}</button>
-                    <button type="button" onClick={() => setClosing(false)} className="tap press rounded-md border border-[#1B1A17] px-3 text-sm font-semibold">{t("khata.no")}</button>
+                <div role="alert" className="notice notice-error">
+                  <p className="leading-snug">{t("khata.closeSure")}</p>
+                  <p className="mt-1 text-sm leading-snug">{t("khata.closePasskey")}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setClosing(false)} className="btn btn-secondary btn-sm">{t("khata.no")}</button>
+                    <button type="button" disabled={busy} onClick={erase} className="btn btn-primary btn-sm flex-1">{busy ? t("login.wait") : t("khata.closeYes")}</button>
                   </div>
                 </div>
               )}
             </div>
-          </m.div>
+          </Sheet>
         )}
       </AnimatePresence>
-    </div>
+    </>
   );
 }
 
+/** Every bill and expense you were part of, newest first, searchable by restaurant, date or dish. */
 function HistoryBook({ first }: { first: History }) {
   const { t } = usePrefs();
   const [q, setQ] = useState("");
@@ -198,46 +211,45 @@ function HistoryBook({ first }: { first: History }) {
     return () => clearTimeout(timer);
   }, [q, first]);
 
+  const status = (r: HistRoom) => (r.demo ? t("hist.sample") : r.status === "final" ? t("hist.final") : r.status === "closed" ? t("hist.closed") : t("hist.open"));
   const rows = [
-    ...h.rooms.map((r) => ({ key: `r${r.code}`, at: r.createdAt, title: r.restaurant || "Bill", sub: r.dishes, total: r.total, href: `/r/${r.code}`, tag: r.demo ? "demo" : r.status === "final" ? "pakka" : r.status === "closed" ? "band" : "khula" })),
-    ...h.bills.filter((b) => !h.rooms.some((r) => r.code === b.roomCode)).map((b) => ({ key: `b${b.id}`, at: b.createdAt, title: b.description || "Kharcha", sub: b.dishes || b.groupName, total: b.total, href: `/khata/${b.groupId}`, tag: b.groupName })),
+    ...h.rooms.map((r) => ({ key: `r${r.code}`, at: r.createdAt, title: r.restaurant || t("step.bill"), sub: r.dishes, total: r.total, href: `/r/${r.code}`, tag: status(r) })),
+    ...h.bills.filter((b) => !h.rooms.some((r) => r.code === b.roomCode)).map((b) => ({ key: `b${b.id}`, at: b.createdAt, title: expenseTitle(b.description, t("khata.expenseWord")), sub: b.dishes, total: b.total, href: `/khata/${b.groupId}`, tag: b.groupName })),
   ].sort((a, b) => b.at.localeCompare(a.at));
 
   return (
-    <section className="cloth relative mt-8 rounded-md p-2 pt-3 shadow-xl">
-      <Bookmark className="absolute -top-1 right-8 z-10" />
-      <div className="ledger rounded-sm pb-4 pt-2">
-        <h2 className="display ledger-row pl-4 pr-3 text-2xl">{t("khata.history")}</h2>
-        <div className="ledger-row pl-4 pr-3">
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("khata.search")} aria-label={t("khata.searchLabel")} title={t("khata.searchLabel")} className="tap hand h-8 w-full border-b border-dashed border-[#1B1A1780] bg-transparent text-lg outline-none" />
+    <section aria-labelledby="kp-hist" className="mt-8">
+      <h2 id="kp-hist" className="text-lg font-bold">{t("khata.history")}</h2>
+      <label htmlFor="kp-hq" className="sr-only">{t("khata.searchLabel")}</label>
+      <input id="kp-hq" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("khata.searchLabel")} autoComplete="off" className="field mt-2" />
+      {loading && rows.length === 0 ? (
+        <div className="card mt-2 divide-y divide-[var(--line)]" aria-busy="true">
+          {[0, 1, 2].map((i) => <div key={i} className="px-4 py-3"><div className="ph h-5 w-1/2" /><div className="ph mt-2 h-4 w-1/3" /></div>)}
         </div>
-        {loading && rows.length === 0 ? (
-          <ul aria-busy="true">{[0, 1, 2].map((i) => <li key={i} className="ledger-row flex items-center gap-3 pl-2 pr-3"><span className="ph h-3 w-8" /><span className="ph ml-4 h-3 flex-1" /><span className="ph h-3 w-14" /></li>)}</ul>
-        ) : rows.length === 0 ? (
-          <p className="hand px-3 pl-4 text-lg leading-8">{q ? t("khata.noMatch") : t("khata.noHistory")}</p>
-        ) : (
-          <ul className={loading ? "opacity-60 transition-opacity" : "transition-opacity"}>
-            {rows.map((r) => (
-              <li key={r.key}>
-                <Link href={r.href} className="flex items-start gap-2 pr-3 hover:bg-[#1B1A170a]">
-                  <span className="ledger-row w-[60px] shrink-0 pl-3 text-left text-sm text-[var(--stamp-red-deep)]">{fmtDate(r.at)}</span>
-                  <span className="min-w-0 flex-1 pl-2">
-                    <span className="hand ledger-row block truncate text-lg font-bold">{r.title}</span>
-                    {r.sub && <span className="-mt-2 block truncate pb-1 text-sm opacity-70">{r.sub}</span>}
-                  </span>
-                  <span className="ledger-row shrink-0 text-right"><Money p={r.total} className="text-sm" /></span>
-                  <span className="ledger-row hidden shrink-0 text-sm uppercase opacity-60 sm:block">{r.tag}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      ) : rows.length === 0 ? (
+        <p className="card mt-2 p-4 text-[var(--muted)]">{q ? t("khata.noMatch") : t("khata.noHistory")}</p>
+      ) : (
+        <ul className={`card mt-2 divide-y divide-[var(--line)] transition-opacity ${loading ? "opacity-60" : ""}`}>
+          {rows.map((r) => (
+            <li key={r.key}>
+              <Link href={r.href} className="flex items-start gap-3 px-4 py-3 hover:bg-[var(--hover)]">
+                <span className="min-w-0 flex-1">
+                  <span className="wrap-any block font-semibold leading-snug">{r.title}</span>
+                  <span className="wrap-any block text-[15px] text-[var(--muted)]">{fmtDate(r.at)}{r.tag ? ` · ${r.tag}` : ""}</span>
+                  {r.sub && <span className="wrap-any clamp-2 block text-sm text-[var(--muted)]">{r.sub}</span>}
+                </span>
+                <Money p={r.total} className="num shrink-0 font-semibold" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
 
-function NewTiffin({ n, onClose, onPending, onFailed }: { n: number; onClose: () => void; onPending: (g: GroupCard) => void; onFailed: (id: string) => void }) {
+/** A new group: its name, what kind it is, and the other people in it. Nothing is made before Create group. */
+function NewGroup({ onClose, onPending, onFailed }: { onClose: () => void; onPending: (g: GroupCard) => void; onFailed: (id: string) => void }) {
   const { t } = usePrefs();
   const router = useRouter();
   const [name, setName] = useState("");
@@ -245,10 +257,8 @@ function NewTiffin({ n, onClose, onPending, onFailed }: { n: number; onClose: ()
   const [people, setPeople] = useState<{ name: string; vpa: string }[]>([{ name: "", vpa: "" }]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const firstRef = useRef<HTMLInputElement>(null);
-  const ref = useSheet<HTMLDivElement>(onClose);
   const save = async () => {
-    if (!name.trim()) return setErr(`${t("khata.groupName")}? ${t("khata.groupHint")}.`);
+    if (!name.trim()) return setErr(t("khata.needGroupName"));
     const list = people.filter((p) => p.name.trim()).map((p) => ({ name: p.name.trim().slice(0, 24), vpa: p.vpa.trim() || null }));
     setBusy(true);
     setErr("");
@@ -263,54 +273,58 @@ function NewTiffin({ n, onClose, onPending, onFailed }: { n: number; onClose: ()
       setBusy(false);
     }
   };
+  const more = () => setPeople((x) => [...x, { name: "", vpa: "" }]);
   return (
-    <m.div className="fixed inset-0 z-50 flex items-end bg-[#0008]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <m.div ref={ref} role="dialog" aria-modal="true" aria-label={t("khata.newTiffin")} tabIndex={-1} className="ledger mx-auto max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl pb-6 pr-4 pt-3 outline-none [background-attachment:local]" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={soft} onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start gap-3 pl-3">
-          <Tiffin n={n} size={56} tiers={kind === "trip" ? 2 : kind === "lunch" ? 4 : 3} />
-          <div className="flex-1 pl-2">
-            <h2 className="display text-3xl">{t("khata.newTiffin")}</h2>
-            <label htmlFor="kp-gname" className="mt-1 block text-sm font-semibold">{t("khata.groupName")}</label>
-            <input id="kp-gname" ref={firstRef} data-autofocus value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="Flat 302" className="tap hand h-9 w-full border-b-2 border-[#1B1A17] bg-transparent text-2xl outline-none" />
-            <p className="mt-1 text-sm opacity-70">{t("khata.groupHint")}</p>
-          </div>
-        </div>
-        <div className="mt-3 flex flex-wrap gap-2 pl-4">
+    <Sheet title={t("khata.newTiffin")} onClose={onClose}>
+      <label htmlFor="kp-gname" className="mt-3 block font-semibold">{t("khata.groupName")}</label>
+      <input id="kp-gname" data-autofocus value={name} maxLength={40} onChange={(e) => { setName(e.target.value); setErr(""); }} aria-describedby="kp-gname-hint" aria-invalid={!!err && !name.trim()} className="field mt-1" />
+      <p id="kp-gname-hint" className="mt-1 text-sm text-[var(--muted)]">{t("khata.groupHint")}</p>
+
+      <fieldset className="mt-4">
+        <legend className="font-semibold">{t("khata.kindLabel")}</legend>
+        <div className="mt-1 flex flex-wrap gap-2">
           {KINDS.map((k) => (
-            <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`tap press rounded-full border-2 px-3 text-sm font-semibold ${kind === k ? "border-[var(--stamp-red-deep)] bg-[var(--stamp-red-deep)] text-[#F6EED9]" : "border-[#1B1A17]"}`}>{t(`khata.kind.${k}`)}</button>
+            <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className="chip chip-plain">{t(`khata.kind.${k}`)}</button>
           ))}
         </div>
-        <p className="ledger-row mt-3 pl-4 text-sm font-semibold">{t("khata.whoElse")}</p>
-        <ul className="pl-4">
+      </fieldset>
+
+      <fieldset className="mt-4">
+        <legend className="font-semibold">{t("khata.whoElse")}</legend>
+        <div className="mt-1 grid grid-cols-2 gap-2 text-sm text-[var(--muted)]" aria-hidden="true">
+          <span>{t("person.name")}</span>
+          <span>{t("khata.upiOptional")}</span>
+        </div>
+        <ul className="mt-1 space-y-2">
           {people.map((p, i) => (
-            <li key={i} className="flex gap-2">
-              <input value={p.name} maxLength={24} placeholder={t("khata.friendN", { n: i + 1 })} aria-label={t("khata.friendNName", { n: i + 1 })} onChange={(e) => setPeople((x) => x.map((y, k) => (k === i ? { ...y, name: e.target.value } : y)))} onKeyDown={(e) => { if (e.key === "Enter" && p.name.trim() && i === people.length - 1 && people.length < 19) setPeople((x) => [...x, { name: "", vpa: "" }]); }} className="tap hand h-10 min-w-0 flex-1 border-b border-[#1B1A1760] bg-transparent text-xl outline-none" />
-              <input value={p.vpa} placeholder={t("khata.upiOptional")} aria-label={t("khata.friendNVpa", { n: i + 1 })} onChange={(e) => setPeople((x) => x.map((y, k) => (k === i ? { ...y, vpa: e.target.value } : y)))} className="tap h-10 w-32 border-b border-[#1B1A1760] bg-transparent text-sm outline-none" />
+            <li key={i} className="grid grid-cols-2 gap-2">
+              <input value={p.name} maxLength={24} placeholder={t("khata.friendN", { n: i + 1 })} aria-label={t("khata.friendNName", { n: i + 1 })} autoComplete="off"
+                onChange={(e) => setPeople((x) => x.map((y, k) => (k === i ? { ...y, name: e.target.value } : y)))}
+                onKeyDown={(e) => { if (e.key === "Enter" && p.name.trim() && i === people.length - 1 && people.length < 19) more(); }}
+                className="field min-w-0" />
+              <input value={p.vpa} aria-label={t("khata.friendNVpa", { n: i + 1 })} inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off"
+                onChange={(e) => setPeople((x) => x.map((y, k) => (k === i ? { ...y, vpa: e.target.value } : y)))}
+                className="field min-w-0" />
             </li>
           ))}
         </ul>
-        {people.length < 19 && (
-          <button type="button" onClick={() => setPeople((x) => [...x, { name: "", vpa: "" }])} className="tap press hand ml-4 mt-1 text-lg font-bold text-[var(--stamp-red-deep)]">{t("khata.addPerson")}</button>
-        )}
-        {err && <p role="alert" className="mt-2 pl-4 text-sm font-semibold text-[var(--stamp-red-deep)]">{err}</p>}
-        <div className="mt-4 flex gap-2 pl-4">
-          <button type="button" onClick={onClose} className="tap press rounded-md border border-[#1B1A17] px-4 font-semibold">{t("pay.no")}</button>
-          <button type="button" disabled={busy} onClick={save} className="tap press flex-1 rounded-md bg-[var(--stamp-red-deep)] text-lg font-semibold text-[#F6EED9] disabled:opacity-60">{busy ? "..." : t("khata.create")}</button>
-        </div>
-      </m.div>
-    </m.div>
+        {people.length < 19 && <button type="button" onClick={more} className="btn-quiet tap -ml-2 mt-1">{t("khata.addPerson")}</button>}
+      </fieldset>
+
+      {err && <p role="alert" className="mt-2 font-semibold text-[var(--error)]">{err}</p>}
+      <div className="mt-5 flex gap-2">
+        <button type="button" onClick={onClose} className="btn btn-secondary">{t("cancel")}</button>
+        <button type="button" disabled={busy} onClick={save} className="btn btn-primary flex-1">{busy ? t("login.wait") : t("khata.create")}</button>
+      </div>
+    </Sheet>
   );
 }
 
-/** Three plain steps for anyone opening the khata for the first time. Open when there is nothing on the shelf yet. */
+/** Three plain steps for anyone opening Groups for the first time. Open when there are no groups yet. */
 export function HowItWorks({ initiallyOpen = true }: { initiallyOpen?: boolean }) {
   const { t } = usePrefs();
   const [open, setOpen] = useState(initiallyOpen);
-  const steps = [
-    ["khata.step1", "tiffin"],
-    ["khata.step2", "pencil"],
-    ["khata.step3", "thread"],
-  ] as const;
+  const steps = ["khata.step1", "khata.step2", "khata.step3"] as const;
   return (
     <section className="card mt-4 px-3 pb-1 pt-1">
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="tap flex w-full items-center justify-between gap-2 text-left">
@@ -322,7 +336,7 @@ export function HowItWorks({ initiallyOpen = true }: { initiallyOpen?: boolean }
       <AnimatePresence initial={false}>
         {open && (
           <m.ol key="steps" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22 }} className="overflow-hidden">
-            {steps.map(([k, icon], i) => (
+            {steps.map((k, i) => (
               <li key={k} className="flex items-start gap-3 border-t border-[var(--line)] py-2">
                 <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[var(--chip-on)] text-sm font-bold text-[var(--chip-on-text)]" aria-hidden="true">{i + 1}</span>
                 <p className="pt-0.5 text-base leading-snug">{t(k)}</p>

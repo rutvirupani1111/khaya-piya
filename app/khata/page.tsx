@@ -1,7 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { HowItWorks, KhataHome } from "@/components/khata/Home";
 import { OrderPad } from "@/components/khata/OrderPad";
-import { Tiffin } from "@/components/khata/art";
 import { AppHeader } from "@/components/ui";
 import { history, listGroups } from "@/lib/db/tenant";
 import { currentUser } from "@/lib/server/auth";
@@ -18,12 +17,9 @@ export default async function Page() {
     return (
       <main className="mx-auto min-h-dvh max-w-xl px-4 pb-16">
         <AppHeader />
-        <section className="mt-6 flex items-center gap-3">
-          <div className="min-w-0 flex-1">
-            <h1 className="display text-3xl">{tr(lang, "nav.khata")}</h1>
-            <p className="mt-2 text-lg leading-snug">{tr(lang, "khata.hero")}</p>
-          </div>
-          <Tiffin n={1} size={56} />
+        <section className="mt-6">
+          <h1 className="display text-3xl">{tr(lang, "nav.khata")}</h1>
+          <p className="mt-2 text-lg leading-snug">{tr(lang, "khata.hero")}</p>
         </section>
         <HowItWorks />
         <h2 className="mt-6 text-lg font-bold">{tr(lang, "login.title")}</h2>
