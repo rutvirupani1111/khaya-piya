@@ -23,6 +23,8 @@ export interface GroupFull {
 }
 
 const CROCK = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/** A real UUID: anything else would only make Postgres throw, so it is simply "not found". */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const inviteCode = () => Array.from({ length: 10 }, () => CROCK[randomInt(32)]).join("");
 
 /** A person's balance from live entries only: struck-out entries keep their trace but stop counting. */
@@ -30,7 +32,7 @@ const NET_OF = (p: string) => `coalesce((select sum(e.total_paise) from ledger_e
       - coalesce((select sum(s.owed_paise) from ledger_shares s join ledger_entries e on e.id = s.entry_id where s.person_id = ${p}.id and e.deleted_at is null), 0)`;
 
 async function roleOf(q: Q | null, userId: string, groupId: string): Promise<Role | null> {
-  if (!/^[0-9a-f-]{36}$/.test(groupId)) return null;
+  if (!UUID.test(groupId)) return null;
   const text = `select role from group_memberships where group_id = $1 and user_id = $2`;
   const rows = q ? await q.query<{ role: Role }>(text, [groupId, userId]) : await sql<{ role: Role }>(text, [groupId, userId]);
   return rows[0]?.role ?? null;
@@ -294,7 +296,7 @@ export async function addEntry(
  */
 export async function strikeEntry(userId: string, groupId: string, entryId: string): Promise<LedgerEntry | null> {
   const role = await roleOf(null, userId, groupId);
-  if (!role || !/^[0-9a-f-]{36}$/.test(entryId)) return null;
+  if (!role || !UUID.test(entryId)) return null;
   await sql(`update ledger_entries set deleted_at = now(), deleted_by = $3 where id = $1 and group_id = $2 and deleted_at is null`, [entryId, groupId, userId]);
   const r = await sql<EntryRow>(`${ENTRY_SELECT} where e.id = $1 and e.group_id = $2`, [entryId, groupId]);
   return r[0] ? toEntry(r[0], { userId, owner: role === "owner" }) : null;
@@ -302,7 +304,7 @@ export async function strikeEntry(userId: string, groupId: string, entryId: stri
 
 export async function restoreEntry(userId: string, groupId: string, entryId: string): Promise<LedgerEntry | "forbidden" | null> {
   const role = await roleOf(null, userId, groupId);
-  if (!role || !/^[0-9a-f-]{36}$/.test(entryId)) return null;
+  if (!role || !UUID.test(entryId)) return null;
   const r = await sql<{ id: string }>(
     `update ledger_entries set deleted_at = null, deleted_by = null
       where id = $1 and group_id = $2 and deleted_at is not null and ($4 or created_by = $3 or deleted_by = $3) returning id`,
@@ -317,7 +319,7 @@ export async function restoreEntry(userId: string, groupId: string, entryId: str
 /** Erasing for good is only for whoever wrote the entry, or the group's owner. */
 export async function purgeEntry(userId: string, groupId: string, entryId: string): Promise<"ok" | "forbidden" | null> {
   const role = await roleOf(null, userId, groupId);
-  if (!role || !/^[0-9a-f-]{36}$/.test(entryId)) return null;
+  if (!role || !UUID.test(entryId)) return null;
   const r = await sql<{ id: string }>(`delete from ledger_entries where id = $1 and group_id = $2 and ($4 or created_by = $3) returning id`, [entryId, groupId, userId, role === "owner"]);
   if (r.length) return "ok";
   const still = await sql(`select 1 from ledger_entries where id = $1 and group_id = $2`, [entryId, groupId]);

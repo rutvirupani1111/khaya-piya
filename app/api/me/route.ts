@@ -4,7 +4,7 @@ import { sql } from "@/lib/db";
 import { eraseUser, listGroups, setMyVpa } from "@/lib/db/tenant";
 import { SESS_COOKIE, userFromReq } from "@/lib/server/auth";
 import { body, needUser } from "@/lib/server/api";
-import { fail, failK, json, VPA_RX } from "@/lib/server/security";
+import { fail, failK, json, limited, tooMany, VPA_RX } from "@/lib/server/security";
 
 export const runtime = "nodejs";
 
@@ -22,6 +22,11 @@ export async function PATCH(req: NextRequest) {
   const b = await body(req, (v) => Patch.parse(v));
   if (b instanceof Response) return b;
   if (b.vpa && !VPA_RX.test(b.vpa)) return failK("err.vpa");
+  // every UPI ID change is written into each of this person's groups, so the changes a day are capped
+  if (b.vpa !== undefined && (b.vpa || null) !== (u.default_vpa ?? null)) {
+    const wait = await limited(`me:vpa:${u.id}`, 20, 86400);
+    if (wait) return tooMany(wait);
+  }
   if (b.name) await sql(`update users set display_name = $2 where id = $1`, [u.id, b.name]);
   // every group this person is in gets the new UPI ID, and each change is written down with who made it
   if (b.vpa !== undefined) await setMyVpa(u.id, b.vpa || null);

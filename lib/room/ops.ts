@@ -94,11 +94,14 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
   const s = clone(prev);
   const host = actor.isHost;
   const guestBlocked = !host && (s.status === "locked" || s.status === "final" || s.status === "closed");
-  if (s.status === "closed" && op.type !== "reopen") return { ok: false, reason: "closed" };
+  // a closed bill has had its names and UPI ID erased: it takes no more changes, not even a reopen
+  if (s.status === "closed") return { ok: false, reason: "closed" };
   const own = (memberId: string) => host || (actor.memberId != null && actor.memberId === memberId);
   const itemById = (id: string) => s.items.find((i) => i.id === id);
   const memberById = (id: string) => s.members.find((m) => m.id === id);
+  // a final bill's dishes, charges and total change only after Reopen, so the group's copy of it never goes stale
   const hostOnly = () => (host ? null : "host_only");
+  const hostEdit = () => (!host ? "host_only" : s.status === "final" ? "locked" : null);
 
   switch (op.type) {
     case "claim":
@@ -128,20 +131,21 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       return { ok: true, state: s };
     }
     case "split_units": {
-      const e = hostOnly();
+      const e = hostEdit();
       if (e) return { ok: false, reason: e };
       const it = itemById(str(op.itemId));
       if (!it || it.qty < 2) return { ok: false, reason: "not_splittable" };
       if (s.items.length + it.qty - 1 > 80) return { ok: false, reason: "too_many_items" };
       const ids = Array.isArray(op.newIds) ? (op.newIds as unknown[]).map(str) : [];
-      if (ids.length !== it.qty - 1 || ids.some((x) => !/^[0-9a-f-]{36}$/.test(x))) return { ok: false, reason: "bad_ids" };
+      // fresh ids only: two lines with one id would be one line twice
+      if (ids.length !== it.qty - 1 || ids.some((x) => !UUID.test(x) || !!itemById(x)) || new Set(ids).size !== ids.length) return { ok: false, reason: "bad_ids" };
       const next = splitUnits(s, it.id, ids);
       if (!next) return { ok: false, reason: "not_splittable" };
       return { ok: true, state: next };
     }
     case "add_item":
     case "edit_item": {
-      const e = hostOnly();
+      const e = hostEdit();
       if (e) return { ok: false, reason: e };
       const id = str(op.id);
       const name = str(op.name).trim().slice(0, 60);
@@ -153,7 +157,7 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       if (op.type === "add_item") {
         if (ex) return { ok: true, state: s };
         if (s.items.length >= 80) return { ok: false, reason: "too_many_items" };
-        if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, reason: "bad_id" };
+        if (!UUID.test(id)) return { ok: false, reason: "bad_id" };
         s.items.push({ id, name, qty, amount, kind });
       } else {
         if (!ex) return { ok: false, reason: "not_found" };
@@ -162,13 +166,13 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       return { ok: true, state: s };
     }
     case "delete_item": {
-      const e = hostOnly();
+      const e = hostEdit();
       if (e) return { ok: false, reason: e };
       // a charge limited to that line forgets it; one left with no dish shows on the host's page with a fix
       return { ok: true, state: deleteLine(s, str(op.itemId)).next };
     }
     case "set_charge": {
-      const e = hostOnly();
+      const e = hostEdit();
       if (e) return { ok: false, reason: e };
       // every field is checked here, so a malformed charge is a plain rejection and never reaches the database
       const raw = op.charge;
@@ -207,7 +211,7 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
     }
     case "set_total": {
       // the Grand Total printed on the bill, corrected by the host (null: the bill has none)
-      const e = hostOnly();
+      const e = hostEdit();
       if (e) return { ok: false, reason: e };
       if (op.total === null) s.printedTotal = null;
       else {
@@ -218,7 +222,7 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       return { ok: true, state: s };
     }
     case "remove_charge": {
-      const e = hostOnly();
+      const e = hostEdit();
       if (e) return { ok: false, reason: e };
       s.charges = s.charges.filter((c) => c.id !== str(op.chargeId));
       return { ok: true, state: s };
@@ -230,7 +234,7 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       const id = str(op.id);
       if (memberById(id)) return { ok: true, state: s };
       const name = str(op.name).trim().slice(0, 24);
-      if (!name || !/^[0-9a-f-]{36}$/.test(id)) return { ok: false, reason: "bad_seat" };
+      if (!name || !UUID.test(id)) return { ok: false, reason: "bad_seat" };
       const seat = Math.max(0, ...s.members.map((m) => m.seat)) + 1;
       s.members.push({ id, seat, name, joined: false });
       s.payments[id] = { state: "unpaid", amount: null, sentAt: null, confirmedAt: null };
@@ -319,6 +323,8 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
     case "transfer_host": {
       const e = hostOnly();
       if (e) return { ok: false, reason: e };
+      // a final bill opens again only through Reopen, which also takes its entry out of the group
+      if ((op.type === "lock" || op.type === "unlock") && s.status === "final") return { ok: false, reason: "locked" };
       if (op.type === "lock") s.status = "locked";
       if (op.type === "unlock" || op.type === "reopen") s.status = "open";
       if (op.type === "finalize") {

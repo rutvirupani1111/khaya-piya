@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { upsertPeople } from "@/lib/db/tenant";
 import { body, needUser } from "@/lib/server/api";
-import { fail, failK, json, VPA_RX } from "@/lib/server/security";
+import { fail, failK, json, limited, tooMany, VPA_RX } from "@/lib/server/security";
 
 export const runtime = "nodejs";
 const Body = z.object({
@@ -12,6 +12,9 @@ const Body = z.object({
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const u = await needUser(req, true);
   if (u instanceof Response) return u;
+  // each UPI ID change is written down for the whole group to see, so one account's edits an hour are capped
+  const wait = await limited(`group:people:${u.id}`, 120, 3600);
+  if (wait) return tooMany(wait);
   const b = await body(req, (v) => Body.parse(v));
   if (b instanceof Response) return b;
   if (b.people.some((p) => p.vpa && !VPA_RX.test(p.vpa))) return failK("err.vpa");

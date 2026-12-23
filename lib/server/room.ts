@@ -1,6 +1,6 @@
 import type { NextRequest, NextResponse } from "next/server";
 import { sql, tx, type Q } from "../db";
-import { applyOp, billOf, maskVpa, type Actor, type Op, type RoomState, type Snapshot } from "../room/ops";
+import { applyOp, billOf, maskVpa, paidOf, type Actor, type Op, type RoomState, type Snapshot } from "../room/ops";
 import { DEV_COOKIE, hostCookie, limited, sha256, token } from "./security";
 
 export interface RoomRow {
@@ -63,18 +63,23 @@ export function toSnapshot(room: RoomRow, actor: Actor): Snapshot & { me: Actor 
   };
 }
 
-/** Mirror the canonical state into the normalized tables. Rooms are small (<= 80 items, 20 seats). */
+/**
+ * Mirror the canonical state into the normalized tables. Rooms are small (<= 80 items, 20 seats). A row is only
+ * ever updated inside its own room: a seat id that already belongs to another bill never touches that bill.
+ */
 export async function syncTables(q: Q, code: string, s: RoomState) {
   for (const m of s.members) {
     await q.query(
       `insert into members (id, room_code, seat, name, group_person_id) values ($1, $2, $3, $4, $5)
-       on conflict (id) do update set name = excluded.name, seat = excluded.seat, group_person_id = excluded.group_person_id`,
+       on conflict (id) do update set name = excluded.name, seat = excluded.seat, group_person_id = excluded.group_person_id
+       where members.room_code = excluded.room_code`,
       [m.id, code, m.seat, m.name, m.personId ?? null],
     );
     const p = s.payments[m.id] ?? { state: "unpaid", amount: null, sentAt: null, confirmedAt: null };
     await q.query(
       `insert into payments (member_id, room_code, state, amount_paise, sent_at, confirmed_at) values ($1, $2, $3, $4, $5, $6)
-       on conflict (member_id) do update set state = excluded.state, amount_paise = excluded.amount_paise, sent_at = excluded.sent_at, confirmed_at = excluded.confirmed_at`,
+       on conflict (member_id) do update set state = excluded.state, amount_paise = excluded.amount_paise, sent_at = excluded.sent_at, confirmed_at = excluded.confirmed_at
+       where payments.room_code = excluded.room_code`,
       [m.id, code, p.state, p.amount, p.sentAt, p.confirmedAt],
     );
   }
@@ -115,6 +120,24 @@ export async function writeRoom(q: Q, room: RoomRow, s: RoomState, version: numb
   await syncTables(q, room.code, s);
 }
 
+/**
+ * What the ops log keeps of a tap: only the fields an op uses, cut to size. Anything else a request carried is
+ * dropped, so a seat cannot fill the database with junk riding along on its taps.
+ */
+function opPayload(op: Op): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of ["itemId", "memberId", "chargeId", "id", "kind"]) if (typeof op[k] === "string") out[k] = (op[k] as string).slice(0, 40);
+  if (typeof op.name === "string") out.name = op.name.slice(0, 60);
+  for (const k of ["weight", "qty", "amount", "total"]) if (typeof op[k] === "number" || op[k] === null) out[k] = op[k];
+  if (Array.isArray(op.newIds)) out.newIds = op.newIds.slice(0, 98).map((x) => String(x).slice(0, 40));
+  const c = op.charge;
+  if (c && typeof c === "object" && !Array.isArray(c)) {
+    const ch = c as Record<string, unknown>;
+    out.charge = { id: String(ch.id ?? "").slice(0, 40), kind: String(ch.kind ?? "").slice(0, 12), mode: String(ch.mode ?? "").slice(0, 8), value: typeof ch.value === "number" ? ch.value : null };
+  }
+  return out;
+}
+
 export interface OpResult { version: number; rejected: { opId: string; reason: string }[]; room: RoomRow; actor: Actor }
 
 export async function runOps(code: string, ops: Op[], hostTok: string | undefined, devTok: string): Promise<OpResult | null> {
@@ -148,11 +171,10 @@ export async function runOps(code: string, ops: Op[], hostTok: string | undefine
       version += 1;
       changed = true;
       accepted.push(op);
-      const { opId, type, ...payload } = op;
       await q.query(`insert into ops (room_code, version, op_id, member_id, is_host, type, payload) values ($1, $2, $3, $4, $5, $6, $7)`, [
-        code, version, opId, actor.memberId, actor.isHost, type, JSON.stringify(payload),
+        code, version, op.opId, actor.memberId, actor.isHost, op.type, JSON.stringify(opPayload(op)),
       ]);
-      if (type === "reset_seat_device") await q.query(`update members set device_hash = null where id = $1 and room_code = $2`, [String(payload.memberId), code]);
+      if (op.type === "reset_seat_device") await q.query(`update members set device_hash = null where id = $1 and room_code = $2`, [String(op.memberId), code]);
     }
     if (changed) {
       await writeRoom(q, room, state, version);
@@ -167,8 +189,8 @@ export async function runOps(code: string, ops: Op[], hostTok: string | undefine
  * duplicate, so re-finalising or a second Mila never counts twice.
  *  finalize: a bill entry, paid by the host's person, one share per seat that belongs to the group
  *  reopen: the bill entry is taken back until the bill is final again
- *  confirm_received / mark_cash: a settlement from that seat's person to the host's person
- *  reject_received / undo_confirm: that settlement is taken back
+ *  confirm_received / mark_cash / reject_received / undo_confirm: that seat's settlement is written again from
+ *  everything the host has confirmed from it, so a Not received or an Undo takes back only the last payment
  */
 async function ledgerHooks(q: Q, room: RoomRow, s: RoomState, ops: Op[]) {
   if (!room.group_id || !ops.length) return;
@@ -203,14 +225,14 @@ async function ledgerHooks(q: Q, room: RoomRow, s: RoomState, ops: Op[]) {
     if (op.type === "confirm_received" || op.type === "mark_cash" || op.type === "reject_received" || op.type === "undo_confirm") {
       const memberId = String(op.memberId);
       await q.query(`delete from ledger_entries where group_id = $1 and room_code = $2 and kind = 'settlement' and room_member_id = $3`, [room.group_id, room.code, memberId]);
-      if (op.type === "reject_received" || op.type === "undo_confirm") continue;
       const from = personFor(memberId);
-      const amt = s.payments[memberId]?.amount ?? 0;
+      const p = s.payments[memberId];
+      const amt = paidOf(p);
       if (!from || from === payer || amt <= 0) continue;
       const e = await q.query<{ id: string }>(
         `insert into ledger_entries (group_id, room_code, kind, payer_person_id, description, total_paise, created_by, room_member_id)
          values ($1, $2, 'settlement', $3, $4, $5, $6, $7) returning id`,
-        [room.group_id, room.code, from, `${s.restaurant || "Bill"}: ${op.type === "mark_cash" ? "cash" : "UPI"}`.slice(0, 80), amt, by, memberId],
+        [room.group_id, room.code, from, `${s.restaurant || "Bill"}: ${p?.state === "cash" ? "cash" : "UPI"}`.slice(0, 80), amt, by, memberId],
       );
       await q.query(`insert into ledger_shares (entry_id, person_id, owed_paise) values ($1, $2, $3)`, [e[0].id, payer, amt]);
     }
@@ -250,7 +272,7 @@ export async function joinRoom(code: string, devTok: string, hostTok: string | u
       code, version, crypto.randomUUID(), memberId, JSON.stringify({ name }),
     ]);
     await writeRoom(q, room, s, version);
-    await q.query(`update members set device_hash = $1, joined_at = now() where id = $2`, [devHash, memberId]);
+    await q.query(`update members set device_hash = $1, joined_at = now() where id = $2 and room_code = $3`, [devHash, memberId, code]);
     const fresh = { ...room, snapshot: s, version };
     return { room: fresh, actor: { isHost: false, memberId } };
   });

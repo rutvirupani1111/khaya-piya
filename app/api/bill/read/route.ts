@@ -5,7 +5,7 @@ import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import type { NextRequest } from "next/server";
 import { MAX_BYTES, type BillRead } from "@/lib/billread";
 import { BILL_SCHEMA, PROMPT, cleanRead, parseReply } from "@/lib/server/billread";
-import { badOrigin, fail, failK, ipHash, json, limited, tooMany, waitWords } from "@/lib/server/security";
+import { badOrigin, fail, failK, ipHash, json, limited, tooMany } from "@/lib/server/security";
 
 export const runtime = "nodejs";
 // both tries (12 s + 14 s) plus a slow upload and the rate-limit queries; the phone itself gives up at 40 s
@@ -23,8 +23,6 @@ const PER_IP_DAY = 10;
 const ALL_DAY = Math.max(1, Number(process.env.GEMINI_DAILY_CAP) || 200);
 /** Both tries together stay inside maxDuration, with room for the rate-limit queries. */
 const TIMEOUT_MS = [12_000, 14_000];
-
-const NOT_READ = "Gemini abhi nahi padh paaya, khud theek karo.";
 
 let client: GoogleGenAI | null = null;
 const gemini = (apiKey: string) => (client ??= new GoogleGenAI({ apiKey }));
@@ -84,7 +82,8 @@ export async function POST(req: NextRequest) {
 
   const ip = ipHash(req).toString("hex");
   const wait = (await limited(`bill-read:${ip}`, PER_IP_DAY, 86400)) || (await limited("bill-read:all", ALL_DAY, 86400));
-  if (wait) return tooMany(wait, `Aaj ke Gemini reads khatam. Lines khud theek karo, ya ${waitWords(wait)} baad phir try karna.`);
+  // the plain "too many tries" words, with the real wait, in the phone's language like every other error
+  if (wait) return tooMany(wait);
 
   const photo = await readPhoto(req);
   if (photo === "too_big") return failK("err.photoBig", 413);
@@ -106,5 +105,5 @@ export async function POST(req: NextRequest) {
       console.warn(`bill-read: ${MODELS[k]} failed (${String(status)})`);
     }
   }
-  return fail(NOT_READ, 502);
+  return failK("gemini.fail", 502);
 }

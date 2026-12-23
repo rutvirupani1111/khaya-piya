@@ -189,16 +189,19 @@ export async function readPhoto(
   const race = <X,>(p: Promise<X>) =>
     Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), Math.max(1, deadline - Date.now())))]);
   try {
-    worker = await race(
-      T.createWorker(langs, 1, {
-        logger: (m) => {
-          if (m.status.startsWith("loading") || m.status.startsWith("initializing")) {
-            const stage = m.status.includes("core") ? 0 : m.status.includes("traineddata") ? 1 : 2;
-            cb.onWarm(Math.min(1, (stage + (m.progress || 0)) / 3));
-          }
-        },
-      }),
-    );
+    const making = T.createWorker(langs, 1, {
+      logger: (m) => {
+        if (m.status.startsWith("loading") || m.status.startsWith("initializing")) {
+          const stage = m.status.includes("core") ? 0 : m.status.includes("traineddata") ? 1 : 2;
+          cb.onWarm(Math.min(1, (stage + (m.progress || 0)) / 3));
+        }
+      },
+    });
+    worker = await race(making).catch((e: unknown) => {
+      // gave up waiting: a worker that still turns up later is stopped, not left reading on a cheap phone
+      making.then((w) => w.terminate()).catch(() => {});
+      throw e;
+    });
     cb.onWarm(1);
     const lines: OcrLine[] = [];
     let confSum = 0;
