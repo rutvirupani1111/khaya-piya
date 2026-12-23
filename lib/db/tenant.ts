@@ -356,8 +356,8 @@ export async function exportCsv(userId: string, groupId: string): Promise<{ name
 
 /** Rooms hosted on the user's devices plus group bills, searchable by restaurant, date or dish. */
 export async function history(userId: string, query: string) {
-  // no half emoji in the search words: they travel to the database as JSON over HTTP
-  const q = query.replace(/\p{Cs}/gu, "").trim().slice(0, 40).replace(/[\uD800-\uDBFF]$/, "");
+  // no half emoji or control characters in the search words: they travel to the database as JSON over HTTP
+  const q = query.replace(/[\p{Cs}\p{Cc}]/gu, "").trim().slice(0, 40).replace(/[\uD800-\uDBFF]$/, "");
   const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
   // the user's rooms come from two indexed lists (rooms they own, seats on their phones) instead of a look into every
   // live room, and a bill's whole snapshot is read only when it has no printed total to show

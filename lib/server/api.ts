@@ -1,7 +1,7 @@
 // Small helpers for the signed-in API routes.
 import type { NextRequest } from "next/server";
 import { userFromReq, type User } from "./auth";
-import { badOrigin, fail, failK, readJson } from "./security";
+import { badOrigin, cleanDeep, fail, failK, readJson } from "./security";
 
 /** Returns the user, or a ready error response. Writes also pass the same-origin check. */
 export async function needUser(req: NextRequest, write = false): Promise<User | Response> {
@@ -13,7 +13,7 @@ export async function needUser(req: NextRequest, write = false): Promise<User | 
 
 export async function body<T>(req: NextRequest, parse: (v: unknown) => T): Promise<T | Response> {
   try {
-    return parse(await readJson(req));
+    return parse(cleanDeep(await readJson(req)));
   } catch {
     return failK("err.details");
   }

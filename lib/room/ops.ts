@@ -77,8 +77,8 @@ export function maskVpa(v: string | null | undefined) {
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
-/** Typed words cut to n characters, never leaving half an emoji behind: Postgres refuses one inside a bill's JSON. */
-const clip = (v: unknown, n: number) => str(v).replace(/\p{Cs}/gu, "").trim().slice(0, n).replace(/[\uD800-\uDBFF]$/, "").trim();
+/** Typed words cut to n characters, never leaving half an emoji or a control character: Postgres refuses them in a bill's JSON. */
+const clip = (v: unknown, n: number) => str(v).replace(/[\p{Cs}\p{Cc}]/gu, "").trim().slice(0, n).replace(/[\uD800-\uDBFF]$/, "").trim();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const CHARGE_KINDS: ChargeKind[] = ["cgst", "sgst", "utgst", "igst", "vat", "service", "packing", "delivery", "tip", "discount", "roundoff", "other"];
 const int = (v: unknown, lo: number, hi: number) => {

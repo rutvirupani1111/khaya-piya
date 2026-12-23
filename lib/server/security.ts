@@ -122,14 +122,25 @@ export const VPA_RX = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$/;
 export const PAYEE_RX = /^[\p{L}\p{M} .'’-]{1,40}$/u;
 
 /**
- * JSON for a jsonb column. Text cut short on a phone can end in half an emoji (a lone surrogate), which Postgres
- * refuses inside JSON and which would fail the whole write: such a half becomes U+FFFD instead.
+ * JSON for a jsonb column. Text cut short on a phone can end in half an emoji (a lone surrogate), and a request can
+ * carry a NUL character: Postgres refuses both inside JSON, which would fail the whole write. Each becomes U+FFFD.
  */
 export function jsonb(v: unknown): string {
-  return JSON.stringify(v).replace(/\\\\|\\ud[89a-f][0-9a-f]{2}/g, (m) => (m === "\\\\" ? m : "\\ufffd"));
+  return JSON.stringify(v).replace(/\\\\|\\u(?:d[89a-f][0-9a-f]{2}|0000)/g, (m) => (m === "\\\\" ? m : "\\ufffd"));
 }
 
-/** Words typed on a phone, without any half emoji and without spaces at the ends. */
-export const cleanText = (s: string) => s.replace(/\p{Cs}/gu, "").trim();
+/** Words typed on a phone, without any half emoji, control characters or spaces at the ends. */
+export const cleanText = (s: string) => s.replace(/[\p{Cs}\p{Cc}]/gu, "").trim();
 /** The same, cut to n characters without leaving half an emoji at the cut. */
 export const clipText = (s: string, n: number) => cleanText(s).slice(0, n).replace(/[\uD800-\uDBFF]$/, "").trim();
+
+/**
+ * A request body with every string cleaned of half emoji and control characters (a NUL fails any Postgres write),
+ * before it is checked: names, descriptions and UPI IDs never need them.
+ */
+export function cleanDeep(v: unknown): unknown {
+  if (typeof v === "string") return v.replace(/[\p{Cs}\p{Cc}]/gu, "");
+  if (Array.isArray(v)) return v.map(cleanDeep);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleanDeep(x)]));
+  return v;
+}

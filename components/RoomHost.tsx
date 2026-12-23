@@ -435,7 +435,11 @@ function HostChargeSheet({ room, chargeId, onClose }: { room: RoomApi; chargeId:
   return (
     <Sheet title={`${label} · ${money(now)}`} onClose={onClose}>
       <label htmlFor="kp-hcv" className="mt-3 block font-semibold">{c.mode === "percent" ? t("charge.percent") : t("charge.amount")}</label>
-      <input id="kp-hcv" inputMode="decimal" value={val} onChange={(e) => { setVal(e.target.value); setErr(""); }} className="field num mt-1" />
+      <div className="relative mt-1">
+        {c.mode === "amount" && <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" aria-hidden="true">₹</span>}
+        <input id="kp-hcv" inputMode="decimal" value={val} onChange={(e) => { setVal(e.target.value); setErr(""); }} className={`field num ${c.mode === "amount" ? "pl-7" : "pr-8"}`} />
+        {c.mode === "percent" && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" aria-hidden="true">%</span>}
+      </div>
       {c.mode === "percent" && <p className="mt-1 text-sm text-[var(--muted)]">{t("charge.percentOf", { base: money(scopeTotal({ scope: ids }, v.items)), amount: money(next) })}</p>}
       {err && <p role="alert" className="mt-1 font-semibold text-[var(--error)]">{err}</p>}
       <fieldset className="mt-4">
@@ -510,7 +514,10 @@ function HostTotalSheet({ room, onClose }: { room: RoomApi; onClose: () => void 
     <Sheet title={t("total.title")} onClose={onClose}>
       <p className="mt-1 text-[15px] text-[var(--muted)]">{t("total.why", { sum: money(v.bill.computedTotal - v.bill.autoRoundoff) })}</p>
       <label htmlFor="kp-hgt" className="mt-3 block font-semibold">{t("counter.total")}</label>
-      <input id="kp-hgt" inputMode="decimal" value={val} onChange={(e) => { setVal(e.target.value); setErr(false); }} placeholder={t("counter.totalPh")} aria-invalid={err} className="field num mt-1" />
+      <div className="relative mt-1">
+        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" aria-hidden="true">₹</span>
+        <input id="kp-hgt" inputMode="decimal" value={val} onChange={(e) => { setVal(e.target.value); setErr(false); }} placeholder={t("counter.totalPh")} aria-invalid={err} className="field num pl-7" />
+      </div>
       <p className={`mt-1 text-sm ${err ? "font-semibold text-[var(--error)]" : "text-[var(--muted)]"}`}>{err ? t("counter.totalBad") : t("counter.totalHint")}</p>
       <div className="mt-5 flex gap-2">
         <button type="button" onClick={onClose} className="btn btn-secondary flex-1">{t("cancel")}</button>
