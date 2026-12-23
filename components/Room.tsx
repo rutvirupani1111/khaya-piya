@@ -312,7 +312,7 @@ function GuestRoom({ room, handedOver }: { room: RoomApi; handedOver: boolean })
       {me ? <Joined room={room} payee={payee} /> : (
         <>
           {/* a closed room has had its names erased: no "Seat 1 paid" */}
-          <h1 className="mt-4 text-[1.6rem] font-bold leading-tight">{v.restaurant ? t("guest.paid", { name: payee, total: money(total), place: v.restaurant }) : t("guest.paidNoPlace", { name: payee, total: money(total) })}</h1>
+          <h1 className="wrap-any mt-4 text-[1.6rem] font-bold leading-tight">{v.restaurant ? t("guest.paid", { name: payee, total: money(total), place: v.restaurant }) : t("guest.paidNoPlace", { name: payee, total: money(total) })}</h1>
           {!handedOver && <JoinBox room={room} />}
           <details className="card mt-4 p-3">
             <summary className="tap flex cursor-pointer items-center font-semibold">{t("guest.whatOrdered", { n: v.items.length })}</summary>
@@ -415,7 +415,7 @@ function Joined({ room, payee }: { room: RoomApi; payee: string }) {
       <section className="mt-3">
         <p className="text-[var(--muted)]">{t("guest.hi", { name: mineName })}</p>
         <h1 className="text-[1.6rem] font-bold leading-tight">{t("guest.yourShare")} <span className="num">{money(share)}</span></h1>
-        <p className="text-[var(--muted)]">{v.restaurant ? t("guest.at", { place: v.restaurant, name: payee }) : t("guest.atNoPlace", { name: payee })}</p>
+        <p className="wrap-any text-[var(--muted)]">{v.restaurant ? t("guest.at", { place: v.restaurant, name: payee }) : t("guest.atNoPlace", { name: payee })}</p>
       </section>
       <PayBox room={room} payee={payee} owed={owed} paid={paid} />
       <section className="card mt-4 p-3" aria-labelledby="kp-had">

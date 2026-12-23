@@ -63,14 +63,15 @@ export default async function Page({ params, searchParams }: { params: Promise<{
             {snap.items.map((it) => {
               const mine = snap.claims.some((cl) => cl.itemId === it.id && cl.memberId === me);
               return (
-                <li key={it.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 0" }}>
-                  <span>{it.name}</span>
-                  <Money p={it.amount} />
+                <li key={it.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "6px 0" }}>
+                  <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontWeight: mine ? 700 : 400 }}>{it.qty > 1 ? `${it.qty} x ` : ""}{it.name}</span>
+                  <Money p={it.amount} className="num" />
                   {me && (
                     <form method="post" action={`/api/r/${code}/form`}>
                       <input type="hidden" name="action" value={mine ? "unclaim" : "claim"} />
                       <input type="hidden" name="itemId" value={it.id} />
-                      <button type="submit" className="btn btn-secondary btn-sm">{mine ? "✓" : t("guest.whatHad")}</button>
+                      {/* a plain page without scripts: the button says what it does, the bold name says it is yours */}
+                      <button type="submit" className="btn btn-secondary btn-sm">{mine ? t("guest.noJsUntick") : t("guest.noJsTick")}</button>
                     </form>
                   )}
                 </li>

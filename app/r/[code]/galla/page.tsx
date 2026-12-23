@@ -32,7 +32,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     <main className="mx-auto grid min-h-dvh max-w-xl place-items-center px-4 py-8">
       <section className="card w-full p-6">
         <p className="display text-2xl">KhayaPiya</p>
-        <p className="mt-3 text-[var(--muted)]">{s.restaurant || t("host.yourBill")} · {t("galla.paidBy", { name: host, total: `₹${rupees(total)}` })}</p>
+        <p className="wrap-any mt-3 text-[var(--muted)]">{s.restaurant || t("host.yourBill")} · {t("galla.paidBy", { name: host, total: `₹${rupees(total)}` })}</p>
         {live ? (
           <>
             <h1 className="mt-2 text-2xl font-bold">{t("galla.title")}</h1>

@@ -502,7 +502,6 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
         <div className="min-w-0">
           {mode === "new" && empty ? (
             <section className="pt-6 lg:pt-12">
-              <ContinueBill />
               <h1 className="display text-[2.15rem] leading-[1.1] sm:text-5xl">{t("home.title")}</h1>
               <p className="mt-3 text-lg text-[var(--muted)]">{t("home.sub")}</p>
               <div className="mt-6 grid gap-2 sm:max-w-md">
@@ -513,6 +512,9 @@ export function Counter({ mode = "new", localId = null, reader = false }: { mode
                 </div>
                 <a href="/demo" className="btn btn-quiet mt-1 self-start px-0">{t("home.sample")}</a>
               </div>
+              {/* a bill left half done, read from this phone after the page has drawn: it goes under the buttons,
+                  so nothing the first tap is aimed at moves when it appears */}
+              <ContinueBill />
             </section>
           ) : (
             <>

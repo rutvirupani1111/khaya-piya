@@ -20,14 +20,14 @@ function useDrafts() {
   return [list, setList] as const;
 }
 
-/** "Continue your bill: Shree Sagar, ₹1,071.00", at the top of the home page, for a bill left half done. */
+/** "Continue your bill: Shree Sagar, ₹1,071.00", under the home page's buttons, for a bill left half done. */
 export function ContinueBill() {
   const { t } = usePrefs();
   const [list] = useDrafts();
   const open = list?.find((d) => !d.roomCode);
   if (!list?.length) return null;
   return (
-    <section className="mb-6">
+    <section className="mt-6 sm:max-w-md">
       {open && (
         <Link href={hrefOf(open)} className="card tap flex items-center gap-3 px-4 py-3 hover:bg-[var(--hover)]">
           <span className="min-w-0 flex-1">

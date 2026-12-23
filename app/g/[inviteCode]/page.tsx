@@ -34,7 +34,7 @@ export default async function Page({ params }: { params: Promise<{ inviteCode: s
       ) : (
         <>
           <section className="card mt-6 p-5">
-            <p className="text-lg leading-snug text-[var(--muted)]">{t("khata.invitedBy", { name: info.owner })}</p>
+            <p className="wrap-any text-lg leading-snug text-[var(--muted)]">{t("khata.invitedBy", { name: info.owner })}</p>
             <h1 className="display wrap-any mt-1 text-3xl">{info.name}</h1>
             <p className="mt-2 leading-snug">{t("khata.inviteSub")}</p>
           </section>
