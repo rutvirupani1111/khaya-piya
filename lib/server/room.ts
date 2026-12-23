@@ -1,7 +1,7 @@
 import type { NextRequest, NextResponse } from "next/server";
 import { sql, tx, type Q } from "../db";
 import { applyOp, billOf, maskVpa, paidOf, type Actor, type Op, type RoomState, type Snapshot } from "../room/ops";
-import { DEV_COOKIE, hostCookie, limited, sha256, token } from "./security";
+import { DEV_COOKIE, hostCookie, jsonb, limited, sha256, token } from "./security";
 
 export interface RoomRow {
   code: string;
@@ -115,7 +115,7 @@ export async function writeRoom(q: Q, room: RoomRow, s: RoomState, version: numb
        host_member_id = $6, updated_at = now(),
        expires_at = case when is_demo then expires_at else now() + interval '${ttl}' end
      where code = $1`,
-    [room.code, JSON.stringify(s), version, s.status, s.payeeName || null, s.hostMemberId, s.printedTotal],
+    [room.code, jsonb(s), version, s.status, s.payeeName || null, s.hostMemberId, s.printedTotal],
   );
   await syncTables(q, room.code, s);
 }
@@ -172,7 +172,7 @@ export async function runOps(code: string, ops: Op[], hostTok: string | undefine
       changed = true;
       accepted.push(op);
       await q.query(`insert into ops (room_code, version, op_id, member_id, is_host, type, payload) values ($1, $2, $3, $4, $5, $6, $7)`, [
-        code, version, op.opId, actor.memberId, actor.isHost, op.type, JSON.stringify(opPayload(op)),
+        code, version, op.opId, actor.memberId, actor.isHost, op.type, jsonb(opPayload(op)),
       ]);
       if (op.type === "reset_seat_device") await q.query(`update members set device_hash = null where id = $1 and room_code = $2`, [String(op.memberId), code]);
     }
@@ -269,7 +269,7 @@ export async function joinRoom(code: string, devTok: string, hostTok: string | u
     }
     const version = Number(room.version) + 1;
     await q.query(`insert into ops (room_code, version, op_id, member_id, is_host, type, payload) values ($1, $2, $3, $4, false, 'join', $5)`, [
-      code, version, crypto.randomUUID(), memberId, JSON.stringify({ name }),
+      code, version, crypto.randomUUID(), memberId, jsonb({ name }),
     ]);
     await writeRoom(q, room, s, version);
     await q.query(`update members set device_hash = $1, joined_at = now() where id = $2 and room_code = $3`, [devHash, memberId, code]);

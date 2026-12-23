@@ -77,6 +77,8 @@ export function maskVpa(v: string | null | undefined) {
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+/** Typed words cut to n characters, never leaving half an emoji behind: Postgres refuses one inside a bill's JSON. */
+const clip = (v: unknown, n: number) => str(v).replace(/\p{Cs}/gu, "").trim().slice(0, n).replace(/[\uD800-\uDBFF]$/, "").trim();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const CHARGE_KINDS: ChargeKind[] = ["cgst", "sgst", "utgst", "igst", "vat", "service", "packing", "delivery", "tip", "discount", "roundoff", "other"];
 const int = (v: unknown, lo: number, hi: number) => {
@@ -148,7 +150,7 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       const e = hostEdit();
       if (e) return { ok: false, reason: e };
       const id = str(op.id);
-      const name = str(op.name).trim().slice(0, 60);
+      const name = clip(op.name, 60);
       const qty = int(op.qty ?? 1, 1, 99);
       const amount = int(op.amount, 0, 100_000_000);
       const kind = op.kind === "drink" || op.kind === "other" ? op.kind : "food";
@@ -196,7 +198,7 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       const clean: Charge = {
         id,
         kind,
-        label: str(c.label).trim().slice(0, 30),
+        label: clip(c.label, 30),
         mode,
         value,
         scope,
@@ -233,7 +235,7 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       if (s.members.length >= 20) return { ok: false, reason: "too_many_seats" };
       const id = str(op.id);
       if (memberById(id)) return { ok: true, state: s };
-      const name = str(op.name).trim().slice(0, 24);
+      const name = clip(op.name, 24);
       if (!name || !UUID.test(id)) return { ok: false, reason: "bad_seat" };
       const seat = Math.max(0, ...s.members.map((m) => m.seat)) + 1;
       s.members.push({ id, seat, name, joined: false });
@@ -244,7 +246,7 @@ export function applyOp(prev: RoomState, op: Op, actor: Actor, now = new Date().
       const m = memberById(str(op.memberId));
       if (!m) return { ok: false, reason: "not_found" };
       if (!own(m.id)) return { ok: false, reason: "not_your_seat" };
-      const name = str(op.name).trim().slice(0, 24);
+      const name = clip(op.name, 24);
       if (!name) return { ok: false, reason: "bad_name" };
       m.name = name;
       return { ok: true, state: s };

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { deviceToken, joinGate, joinRoom, loadRoom, resolveActor, runOps, setDeviceCookie } from "@/lib/server/room";
-import { badFormOrigin, hostCookie } from "@/lib/server/security";
+import { badFormOrigin, clipText, hostCookie } from "@/lib/server/security";
 
 export const runtime = "nodejs";
 
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ code: stri
   setDeviceCookie(res, dev.tok);
   const hostTok = req.cookies.get(hostCookie(code))?.value;
   if (action === "join") {
-    const name = String(f.get("name") || "").trim().slice(0, 24);
+    const name = clipText(String(f.get("name") || ""), 24);
     if (name) await joinRoom(code, dev.tok, hostTok, name, String(f.get("seat") || "") || null, joinGate(code, dev.tok));
     return res;
   }

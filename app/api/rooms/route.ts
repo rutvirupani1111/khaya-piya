@@ -6,7 +6,7 @@ import type { RoomState } from "@/lib/room/ops";
 import { seatsToPeople } from "@/lib/db/tenant";
 import { userFromReq } from "@/lib/server/auth";
 import { deviceToken, setDeviceCookie, setHostCookie, syncTables } from "@/lib/server/room";
-import { badOrigin, fail, failK, ipHash, limited, PAYEE_RX, readJson, roomCode, sha256, token, tooMany, VPA_RX } from "@/lib/server/security";
+import { badOrigin, cleanText, fail, failK, ipHash, jsonb, limited, PAYEE_RX, readJson, roomCode, sha256, token, tooMany, VPA_RX } from "@/lib/server/security";
 
 export const runtime = "nodejs";
 
@@ -46,7 +46,8 @@ export async function POST(req: NextRequest) {
   if (badOrigin(req)) return fail("bad_origin", 403);
   let body: z.infer<typeof Body>;
   try {
-    body = Body.parse(await readJson(req));
+    // a big table's bill is bigger than other requests: 20 people sharing 80 dishes is about 180 KB of claims
+    body = Body.parse(await readJson(req, 256 * 1024));
   } catch {
     return failK("err.badBill");
   }
@@ -56,10 +57,10 @@ export async function POST(req: NextRequest) {
   // a sample room has no UPI ID at all: nothing scannable, nothing that could reach a real account
   const vpa = demo ? null : body.vpa.trim();
   if (!demo && !VPA_RX.test(vpa ?? "")) return failK("err.vpa");
-  // ids in lower case, the way Postgres stores and returns them; names without stray spaces
+  // ids in lower case, the way Postgres stores and returns them; names without stray spaces or half an emoji
   const low = (s: string) => s.toLowerCase();
-  let seats = body.members.map((m) => ({ ...m, id: low(m.id), name: m.name.trim(), personId: m.personId ? low(m.personId) : null }));
-  let items = body.items.map((i) => ({ ...i, id: low(i.id), name: i.name.trim() }));
+  let seats = body.members.map((m) => ({ ...m, id: low(m.id), name: cleanText(m.name), personId: m.personId ? low(m.personId) : null }));
+  let items = body.items.map((i) => ({ ...i, id: low(i.id), name: cleanText(i.name) }));
   if (seats.some((m) => !m.name)) return failK("err.name");
   if (items.some((i) => !i.name)) return failK("err.badBill");
   if (items.reduce((a, i) => a + i.amount, 0) > 100_000_000 || (body.printedTotal ?? 0) > 100_000_000) return failK("err.tooBig");
@@ -72,7 +73,7 @@ export async function POST(req: NextRequest) {
   // dropped here rather than refusing the whole bill
   let claims = body.claims.map((c) => ({ ...c, itemId: low(c.itemId), memberId: low(c.memberId) })).filter((c) => ids.has(c.itemId) && mids.has(c.memberId));
   if (twice(claims.map((c) => `${c.itemId}:${c.memberId}`))) return failK("err.badBill");
-  let charges = body.charges.map((c) => ({ ...c, id: low(c.id), scope: c.scope ? c.scope.map(low).filter((s) => ids.has(s)) : null }));
+  let charges = body.charges.map((c) => ({ ...c, id: low(c.id), label: cleanText(c.label), scope: c.scope ? c.scope.map(low).filter((s) => ids.has(s)) : null }));
   // the one rule the phone showed before the button lit up: every dish and charge on someone, shares = bill
   const check = checkBill({ members: seats, items, charges, claims, printedTotal: body.printedTotal });
   if (!check.ok) return failK(check.reason === "unclaimed_items" ? "err.unclaimed" : "err.unbalanced", 400, { reason: check.reason });
@@ -139,7 +140,7 @@ export async function POST(req: NextRequest) {
   if (/^(main|you|aap|आप)$/i.test(members[0].name.trim())) members[0].name = payeeName.slice(0, 24);
   const state: RoomState = {
     status: "open",
-    restaurant: body.restaurant.trim(),
+    restaurant: cleanText(body.restaurant),
     payeeName,
     printedTotal: body.printedTotal,
     hostMemberId: members[0].id,
@@ -167,7 +168,7 @@ export async function POST(req: NextRequest) {
       const r = await q.query(
         `insert into rooms (code, status, restaurant, vpa, payee_name, host_token_hash, host_member_id, printed_total_paise, is_demo, snapshot, created_ip_hash, expires_at, group_id, owner_user_id)
          values ($1, 'open', $2, $3, $4, $5, $6, $7, $8, $9, $10, now() + ($11)::interval, $12, $13) on conflict (code) do nothing returning code`,
-        [code, state.restaurant || null, vpa, state.payeeName, sha256(hostTok), state.hostMemberId, state.printedTotal, demo, JSON.stringify(state), ipHash(req), demo ? "24 hours" : "30 days", groupId, user?.id ?? null],
+        [code, state.restaurant || null, vpa, state.payeeName, sha256(hostTok), state.hostMemberId, state.printedTotal, demo, jsonb(state), ipHash(req), demo ? "24 hours" : "30 days", groupId, user?.id ?? null],
       );
       made = r.length > 0;
     }

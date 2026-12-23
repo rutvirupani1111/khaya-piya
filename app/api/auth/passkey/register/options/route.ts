@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { sql } from "@/lib/db";
 import { rp, saveChallenge, userFromReq } from "@/lib/server/auth";
-import { badOrigin, fail, failK, ipHash, limited, readJson, tooMany } from "@/lib/server/security";
+import { badOrigin, cleanText, fail, failK, ipHash, limited, readJson, tooMany } from "@/lib/server/security";
 
 export const runtime = "nodejs";
 const Body = z.object({ name: z.string().trim().min(1).max(40).optional() });
@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
     return failK("err.name");
   }
   const user = await userFromReq(req);
-  const name = user?.display_name ?? body.name;
+  const name = user?.display_name ?? (body.name ? cleanText(body.name) : "");
   if (!name) return failK("err.needName");
   const existing = user ? await sql<{ credential_id: string }>(`select credential_id from passkeys where user_id = $1`, [user.id]) : [];
   const { rpID, rpName } = rp(req);

@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { deleteGroup, getGroup, renameGroup } from "@/lib/db/tenant";
 import { body, needUser } from "@/lib/server/api";
-import { fail, failK, json } from "@/lib/server/security";
+import { cleanText, fail, failK, json } from "@/lib/server/security";
 
 export const runtime = "nodejs";
 type Ctx = { params: Promise<{ id: string }> };
@@ -19,7 +19,10 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if (u instanceof Response) return u;
   const b = await body(req, (v) => z.object({ name: z.string().trim().min(1).max(40) }).parse(v));
   if (b instanceof Response) return b;
-  return (await renameGroup(u.id, (await ctx.params).id, b.name)) ? json({ ok: true }) : failK("err.groupNotFound", 404);
+  // no half emoji: the database is reached over HTTP here, and a lone surrogate would fail the whole request
+  const name = cleanText(b.name);
+  if (!name) return failK("err.details");
+  return (await renameGroup(u.id, (await ctx.params).id, name)) ? json({ ok: true }) : failK("err.groupNotFound", 404);
 }
 
 export async function DELETE(req: NextRequest, ctx: Ctx) {

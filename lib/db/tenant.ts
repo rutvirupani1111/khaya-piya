@@ -356,15 +356,19 @@ export async function exportCsv(userId: string, groupId: string): Promise<{ name
 
 /** Rooms hosted on the user's devices plus group bills, searchable by restaurant, date or dish. */
 export async function history(userId: string, query: string) {
-  const q = query.trim().slice(0, 40);
+  // no half emoji in the search words: they travel to the database as JSON over HTTP
+  const q = query.replace(/\p{Cs}/gu, "").trim().slice(0, 40).replace(/[\uD800-\uDBFF]$/, "");
   const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
-  const rooms = await sql<{ code: string; restaurant: string | null; created_at: string; status: string; snapshot: RoomState; dishes: string | null; is_demo: boolean }>(
-    `select r.code, r.restaurant, r.created_at, r.status, r.is_demo, r.snapshot,
+  // the user's rooms come from two indexed lists (rooms they own, seats on their phones) instead of a look into every
+  // live room, and a bill's whole snapshot is read only when it has no printed total to show
+  const rooms = await sql<{ code: string; restaurant: string | null; created_at: string; status: string; printed: string | null; snapshot: RoomState | null; dishes: string | null; is_demo: boolean }>(
+    `select r.code, r.restaurant, r.created_at, r.status, r.is_demo, r.printed_total_paise as printed,
+            case when r.printed_total_paise is null then r.snapshot end as snapshot,
             (select string_agg(i.name, ', ' order by i.pos) from items i where i.room_code = r.code) as dishes
        from rooms r
       where r.expires_at > now()
-        and (r.owner_user_id = $1
-             or exists (select 1 from members m join devices d on d.id_hash = m.device_hash where m.room_code = r.code and d.user_id = $1))
+        and r.code in (select o.code from rooms o where o.owner_user_id = $1
+                       union select m.room_code from members m join devices d on d.id_hash = m.device_hash where d.user_id = $1)
         and ($2 = '' or r.restaurant ilike $3
              or exists (select 1 from items i where i.room_code = r.code and i.name ilike $3)
              or to_char(r.created_at at time zone 'Asia/Kolkata', 'DD Mon YYYY') ilike $3
@@ -385,7 +389,7 @@ export async function history(userId: string, query: string) {
   );
   return {
     // the bill's total as everyone paid it: the printed Grand Total, else every dish plus tax and charges
-    rooms: rooms.map((r) => ({ code: r.code.trim(), restaurant: r.restaurant ?? "", createdAt: new Date(r.created_at).toISOString(), status: r.status, total: r.snapshot.printedTotal ?? billOf(r.snapshot).computedTotal, dishes: r.dishes ?? "", demo: r.is_demo })),
+    rooms: rooms.map((r) => ({ code: r.code.trim(), restaurant: r.restaurant ?? "", createdAt: new Date(r.created_at).toISOString(), status: r.status, total: r.printed != null ? Number(r.printed) : r.snapshot ? billOf(r.snapshot).computedTotal : 0, dishes: r.dishes ?? "", demo: r.is_demo })),
     bills: bills.map((b) => ({ id: b.id, groupId: b.group_id, groupName: b.group_name, description: b.description ?? "", createdAt: new Date(b.created_at).toISOString(), total: Number(b.total_paise), dishes: b.dishes ?? "", roomCode: b.room_code?.trim() ?? null })),
   };
 }

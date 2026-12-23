@@ -49,9 +49,12 @@ export function badFormOrigin(req: NextRequest) {
 }
 
 const MAX_JSON = 32 * 1024;
-/** A JSON body of at most 32 KB. A bigger one is refused from its Content-Length, or as soon as it streams past the limit. */
-export async function readJson(req: NextRequest): Promise<unknown> {
-  if (Number(req.headers.get("content-length") || 0) > MAX_JSON) throw new Error("too_large");
+/**
+ * A JSON body of at most `max` bytes (32 KB unless a route needs more). A bigger one is refused from its
+ * Content-Length, or as soon as it streams past the limit.
+ */
+export async function readJson(req: NextRequest, max = MAX_JSON): Promise<unknown> {
+  if (Number(req.headers.get("content-length") || 0) > max) throw new Error("too_large");
   if (!req.body) return {};
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -60,7 +63,7 @@ export async function readJson(req: NextRequest): Promise<unknown> {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > MAX_JSON) {
+    if (size > max) {
       await reader.cancel().catch(() => {});
       throw new Error("too_large");
     }
@@ -117,3 +120,16 @@ export const hostCookie = (code: string) => `kp_host_${code}`;
 export const VPA_RX = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$/;
 /** A payee name as people write it: any script's letters, spaces, dots, apostrophes and hyphens. */
 export const PAYEE_RX = /^[\p{L}\p{M} .'’-]{1,40}$/u;
+
+/**
+ * JSON for a jsonb column. Text cut short on a phone can end in half an emoji (a lone surrogate), which Postgres
+ * refuses inside JSON and which would fail the whole write: such a half becomes U+FFFD instead.
+ */
+export function jsonb(v: unknown): string {
+  return JSON.stringify(v).replace(/\\\\|\\ud[89a-f][0-9a-f]{2}/g, (m) => (m === "\\\\" ? m : "\\ufffd"));
+}
+
+/** Words typed on a phone, without any half emoji and without spaces at the ends. */
+export const cleanText = (s: string) => s.replace(/\p{Cs}/gu, "").trim();
+/** The same, cut to n characters without leaving half an emoji at the cut. */
+export const clipText = (s: string, n: number) => cleanText(s).slice(0, n).replace(/[\uD800-\uDBFF]$/, "").trim();
