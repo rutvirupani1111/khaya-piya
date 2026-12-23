@@ -542,12 +542,12 @@ function Handover({ code }: { code: string }) {
     setErr("");
     try {
       const r = await fetch(`/api/r/${code}/handover`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-      const j = (await r.json()) as { path?: string; expires?: string; error?: string; code?: string };
+      const j = (await r.json().catch(() => ({}))) as { path?: string; expires?: string; error?: string; code?: string };
       if (!r.ok || !j.path) throw new Error(errText(j, t));
       setLink({ url: `${window.location.origin}${j.path}`, expires: Date.parse(j.expires ?? "") || Date.now() + 600000 });
       setNow(Date.now());
     } catch (e) {
-      setErr((e as Error).message || t("err.generic"));
+      setErr(e instanceof TypeError ? t("err.network") : (e as Error).message || t("err.generic"));
     }
     setBusy(false);
   };

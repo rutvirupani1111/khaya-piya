@@ -89,7 +89,8 @@ export function Charges({ localId }: { localId: string }) {
       update((x) => ({ ...x, roomCode: j.code }));
       router.push(`/r/${j.code}`);
     } catch (e) {
-      setErr((e as Error).message || t("err.generic"));
+      // a dropped connection says so in plain words, not the browser's "Failed to fetch"
+      setErr(e instanceof TypeError ? t("err.network") : (e as Error).message || t("err.generic"));
       setBusy(false);
     }
   };
