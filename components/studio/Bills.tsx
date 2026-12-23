@@ -60,6 +60,14 @@ export function BillsPage() {
       <AppHeader />
       <h1 className="display mt-6 text-3xl">{t("bills.title")}</h1>
       <p className="mt-1 text-[var(--muted)]">{t("bills.sub")}</p>
+      {/* the list lives in this phone's storage: a moment's placeholder while it is read */}
+      {!list && (
+        <div className="card mt-5 divide-y divide-[var(--line)]" aria-busy="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="px-4 py-3"><div className="ph h-5 w-1/2" /><div className="ph mt-2 h-4 w-1/3" /></div>
+          ))}
+        </div>
+      )}
       {list && !list.length && (
         <div className="card mt-5 p-4">
           <p className="text-lg">{t("bills.empty")}</p>

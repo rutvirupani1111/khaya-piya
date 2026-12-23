@@ -193,7 +193,8 @@ export function Charges({ localId }: { localId: string }) {
           </section>
 
           <section className="mt-4" aria-labelledby="kp-each">
-            <ul className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2">
+            {/* two columns only where a card still has room for a name next to a ₹1,234.56 share */}
+            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {d.members.map((mm) => {
                 const p = bill.perMember[mm.id];
                 const coins = bill.bonuses.filter((b) => b.memberId === mm.id);
@@ -216,7 +217,7 @@ export function Charges({ localId }: { localId: string }) {
                           return <li key={cid} className="flex justify-between gap-2 text-[var(--muted)]"><span className="wrap-any min-w-0">{c ? labelOf(c) : t("charges.roundoff")}</span><Money p={a} sign className="num shrink-0" /></li>;
                         })}
                       </ul>
-                      {coins.length > 0 && <p className="px-3 pb-3 text-sm text-[var(--muted)]">{t("charges.rounding", { n: coins.length, list: coins.map((c) => c.label).join(", ") })}</p>}
+                      {coins.length > 0 && <p className="px-3 pb-3 text-sm text-[var(--muted)]">{t(coins.length === 1 ? "charges.roundingOne" : "charges.rounding", { n: coins.length, list: coins.map((c) => c.label).join(", ") })}</p>}
                     </details>
                   </li>
                 );

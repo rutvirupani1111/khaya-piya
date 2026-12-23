@@ -408,6 +408,8 @@ function Joined({ room, payee }: { room: RoomApi; payee: string }) {
   const [more, setMore] = useState<Set<string>>(new Set());
   const share = mb?.total ?? 0;
   const mineName = v.members.find((x) => x.id === me)?.name ?? "";
+  /** the leftover paise of rounding that landed on this person, one per dish or charge */
+  const coins = v.bill.bonuses.filter((b) => b.memberId === me);
   return (
     <>
       <section className="mt-3">
@@ -469,7 +471,7 @@ function Joined({ room, payee }: { room: RoomApi; payee: string }) {
             {Object.entries(mb.charges).map(([cid, a]) => <li key={cid} className="flex justify-between gap-2 text-[var(--muted)]"><span className="wrap-any min-w-0">{v.charges.find((c) => c.id === cid)?.label || t("charges.roundoff")}</span><Money p={a} sign className="num shrink-0" /></li>)}
             <li className="flex justify-between gap-2 border-t border-[var(--line)] pt-1 font-bold"><span>{t("guest.total")}</span><Money p={share} className="num" /></li>
           </ul>
-          {v.bill.bonuses.some((b) => b.memberId === me) && <p className="mt-1 text-sm text-[var(--muted)]">{t("charges.rounding", { n: v.bill.bonuses.filter((b) => b.memberId === me).length, list: v.bill.bonuses.filter((b) => b.memberId === me).map((b) => b.label).join(", ") })}</p>}
+          {coins.length > 0 && <p className="mt-1 text-sm text-[var(--muted)]">{t(coins.length === 1 ? "charges.roundingOne" : "charges.rounding", { n: coins.length, list: coins.map((b) => b.label).join(", ") })}</p>}
         </details>
       )}
     </>

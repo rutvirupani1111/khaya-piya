@@ -134,7 +134,7 @@ export function Table({ localId }: { localId: string }) {
                 : cl.length === 1
                   ? nameOf(cl[0].memberId)
                   : evenly
-                    ? t("table.sharedEven", { n: cl.length, f: lo === hi ? `₹${rupees(lo)}` : `₹${rupees(lo)} or ₹${rupees(hi)}` })
+                    ? t("table.sharedEven", { n: cl.length, f: lo === hi ? `₹${rupees(lo)}` : t("table.orAmount", { a: `₹${rupees(lo)}`, b: `₹${rupees(hi)}` }) })
                     : cl.map((c) => `${nameOf(c.memberId)} ₹${rupees(shareOf(c.memberId))}`).join(", ");
               void W;
               return (
@@ -288,7 +288,7 @@ function PersonSheet({ d, memberId, nameOf, onClose, onRemove, onRename }: { d: 
       <form onSubmit={(e) => { e.preventDefault(); const n = name.trim().slice(0, 24); if (n) { onRename(n); onClose(); } }}>
         <label htmlFor="kp-pname" className="mt-3 block font-semibold">{first ? t("table.yourName") : t("person.name")}</label>
         <input id="kp-pname" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} className="field mt-1" />
-        <p className="mt-1 text-sm text-[var(--muted)]">{t("person.limit", { n: 24 - name.length })}</p>
+        {name.length >= 20 && <p className="mt-1 text-sm text-[var(--muted)]">{t("person.limit", { n: 24 - name.length })}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
           {!first && <button type="button" onClick={() => setSure(true)} className="btn btn-danger">{t("person.remove")}</button>}
           <button type="submit" disabled={!name.trim()} className="btn btn-primary flex-1">{t("save")}</button>
@@ -296,7 +296,7 @@ function PersonSheet({ d, memberId, nameOf, onClose, onRemove, onRename }: { d: 
       </form>
       <AnimatePresence>
         {sure && (
-          <Confirm title={t("person.removeQ", { name: nameOf(memberId) })} body={had ? t("person.removeBody", { n: had }) : undefined} yes={t("person.removeYes")} onYes={() => { onRemove(nameOf(memberId)); onClose(); }} onClose={() => setSure(false)} />
+          <Confirm title={t("person.removeQ", { name: nameOf(memberId) })} body={had ? t(had === 1 ? "person.removeBodyOne" : "person.removeBody", { n: had }) : undefined} yes={t("person.removeYes")} onYes={() => { onRemove(nameOf(memberId)); onClose(); }} onClose={() => setSure(false)} />
         )}
       </AnimatePresence>
     </Sheet>
@@ -332,7 +332,7 @@ function GroupSheet({ groups, onClose, onPick }: { groups: GroupRef[]; onClose: 
             <li key={x.id}>
               <button type="button" disabled={!!loading} onClick={() => choose(x.id)} className="btn btn-secondary w-full justify-between">
                 <span className="wrap-any min-w-0 text-left">{x.name}</span>
-                <span className="shrink-0 font-normal text-[var(--muted)]">{loading === x.id ? t("loading") : t("group.people", { n: x.people })}</span>
+                <span className="shrink-0 font-normal text-[var(--muted)]">{loading === x.id ? t("loading") : t(x.people === 1 ? "group.peopleOne" : "group.people", { n: x.people })}</span>
               </button>
             </li>
           ))}

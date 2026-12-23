@@ -33,7 +33,7 @@ export default async function Image({ params }: { params: Promise<{ code: string
   const count = s ? s.items.length : 0;
   const line = live ? `${host} paid. See your share and pay by UPI.` : "Split the bill. Everyone pays their share by UPI.";
   const foot = live ? `${count} ${count === 1 ? "item" : "items"}` : "khaya-piya.vercel.app";
-  const room7 = live ? `ROOM ${code.slice(0, 3)} ${code.slice(3)}` : "";
+  const room7 = live ? `BILL ${code.slice(0, 3)} ${code.slice(3)}` : "";
   const stamp = s?.isDemo ? "SAMPLE BILL" : "UPI";
 
   const [rozha, mukta] = await Promise.all([

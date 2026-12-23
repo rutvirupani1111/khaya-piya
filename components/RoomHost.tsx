@@ -561,7 +561,7 @@ function Handover({ code }: { code: string }) {
       ) : (
         <div className="mt-2 flex flex-col items-center gap-2">
           <Qr className="w-44 rounded-lg bg-white p-2" label={t("handover.qrAlt")} text={link.url} />
-          <p className="text-[15px]">{t("handover.left", { n: left })}</p>
+          <p className="text-[15px]">{t(left === 1 ? "handover.leftOne" : "handover.left", { n: left })}</p>
           <button type="button" onClick={async () => { await navigator.clipboard.writeText(link.url).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="btn btn-secondary btn-sm">{copied ? t("copied") : t("handover.copy")}</button>
         </div>
       )}
